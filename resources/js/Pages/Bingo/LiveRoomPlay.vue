@@ -1,0 +1,1050 @@
+<script setup>
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { Head, usePage, router } from '@inertiajs/vue3';
+import BingoPatternMiniCard from '@/Components/BingoPatternMiniCard.vue';
+import BingoVideoBackground from '@/Components/BingoVideoBackground.vue';
+import { useBingoAudio } from '@/Composables/useBingoAudio';
+import axios from 'axios';
+import Swal from 'sweetalert2';
+
+const props = defineProps({
+    room: Object,
+    playerPhone: String,
+    playerName: String,
+    cards: Array,
+    sessionBlocked: {
+        type: Boolean,
+        default: false,
+    },
+});
+
+const page = usePage();
+const patternsCatalog = computed(() => page.props.bingoPatternsCatalog || {});
+
+const normalizeBallsList = (arr) => {
+    const list = Array.isArray(arr) ? arr : Object.values(arr || {});
+    return list
+        .map((n) => Number(typeof n === 'object' && n !== null ? n.number ?? n.ball : n))
+        .filter((n) => !Number.isNaN(n) && n > 0);
+};
+
+const drawnBalls = ref(normalizeBallsList(props.room.drawn_balls));
+const roomStatus = ref(props.room.status || 'ready');
+const winnerSummary = ref(props.room.winner_summary || null);
+const currentRound = ref(Number(props.room.current_round || 1));
+const maxRounds = computed(() => Number(props.room.max_rounds_allowed || 1));
+const initialPatterns = Array.isArray(props.room.winning_patterns) ? props.room.winning_patterns : [];
+const activePattern = ref(props.room.active_pattern || initialPatterns[0] || 'full_house');
+const isDuplicateSession = ref(Boolean(props.sessionBlocked));
+const roomMusicEnabled = ref(props.room.bgm_enabled !== undefined ? Boolean(props.room.bgm_enabled) : true);
+
+const activePatternDef = computed(() => {
+    const rawKey = String(activePattern.value || 'full_house').trim();
+    const normKey = rawKey.toLowerCase();
+    return (
+        patternsCatalog.value[rawKey] ||
+        patternsCatalog.value[normKey] || {
+            name: rawKey,
+            mask: Array(25).fill(1),
+        }
+    );
+});
+
+const MUTE_STORAGE_KEY = 'balotix_live_room_muted';
+const VOICE_STORAGE_KEY = `balotix_live_voice_${props.room.code}`;
+const PHONE_STORAGE_KEY = `balotix_live_phone_${props.room.code}`;
+const TAB_TOKEN_STORAGE_KEY = `balotix_tab_token_${props.room.code}`;
+const LOBBY_REDIRECT_SECONDS = 12;
+
+const getOrCreateTabToken = () => {
+    if (typeof window === 'undefined') return '';
+    let token = window.sessionStorage.getItem(TAB_TOKEN_STORAGE_KEY);
+    if (!token) {
+        token = `${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+        window.sessionStorage.setItem(TAB_TOKEN_STORAGE_KEY, token);
+    }
+    return token;
+};
+
+const tabToken = ref(getOrCreateTabToken());
+let syncTimer = null;
+
+const loadInitialMute = () => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+};
+
+const normalizeVoice = (val) => (val === 'male' ? 'male' : 'female');
+
+const loadInitialVoice = () => {
+    if (typeof window === 'undefined') return normalizeVoice(props.room.announcer_voice);
+    const saved = window.localStorage.getItem(VOICE_STORAGE_KEY);
+    return saved ? normalizeVoice(saved) : normalizeVoice(props.room.announcer_voice);
+};
+
+const loadSavedPhone = () => {
+    if (typeof window === 'undefined') return '';
+    return (window.localStorage.getItem(PHONE_STORAGE_KEY) || '').replace(/\D+/g, '');
+};
+
+const getMarksStorageKey = (roundNum = currentRound.value) => {
+    const phone = (props.playerPhone || loadSavedPhone() || 'guest').replace(/\D+/g, '') || 'guest';
+    return `balotix_live_marks_${props.room.code}_${phone}_r${roundNum}`;
+};
+
+const loadSavedMarks = (roundNum = currentRound.value) => {
+    if (typeof window === 'undefined') return {};
+    try {
+        const raw = window.localStorage.getItem(getMarksStorageKey(roundNum));
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+        return {};
+    }
+};
+
+const saveMarksToStorage = (marksObj, roundNum = currentRound.value) => {
+    if (typeof window === 'undefined') return;
+    try {
+        window.localStorage.setItem(getMarksStorageKey(roundNum), JSON.stringify(marksObj || {}));
+    } catch {
+        // Ignorar errores de almacenamiento
+    }
+};
+
+const clearMarksStorage = (roundNum = currentRound.value) => {
+    if (typeof window === 'undefined') return;
+    try {
+        window.localStorage.removeItem(getMarksStorageKey(roundNum));
+    } catch {
+        // Ignorar errores al limpiar clave
+    }
+};
+
+const manualMarks = ref(loadSavedMarks(currentRound.value));
+const showMasterBoard = ref(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
+const voiceMuted = ref(loadInitialMute());
+const voiceGender = ref(loadInitialVoice());
+const claiming = ref(false);
+const phoneLookup = ref(props.playerPhone || loadSavedPhone());
+
+const redirectCountdown = ref(null);
+let redirectTimer = null;
+
+const maxBalls = computed(() => Number(props.room.ball_type || 75));
+const allNumbers = computed(() => Array.from({ length: maxBalls.value }, (_, i) => i + 1));
+const drawnSet = computed(() => new Set(drawnBalls.value));
+const lastBall = computed(() => (drawnBalls.value.length ? drawnBalls.value[drawnBalls.value.length - 1] : null));
+const recentBalls = computed(() => [...drawnBalls.value].slice(-5).reverse());
+
+const bingo75Rows = computed(() => [
+    { letter: 'B', start: 1, end: 15 },
+    { letter: 'I', start: 16, end: 30 },
+    { letter: 'N', start: 31, end: 45 },
+    { letter: 'G', start: 46, end: 60 },
+    { letter: 'O', start: 61, end: 75 },
+]);
+
+const canPlayRoomMusic = computed(
+    () =>
+        !isDuplicateSession.value &&
+        roomStatus.value !== 'finished' &&
+        roomMusicEnabled.value
+);
+
+const {
+    getLetter,
+    playFx,
+    playPhrase,
+    announceBall,
+    playWinnerCelebration,
+    stopAllAudio,
+    bgmGenre,
+    bgmMuted,
+    toggleBgmMute,
+    changeBgmGenre,
+} = useBingoAudio({
+    voiceGender,
+    muted: voiceMuted,
+    ballType: maxBalls,
+    enableBgm: canPlayRoomMusic,
+});
+
+watch(roomMusicEnabled, (enabled) => {
+    if (!enabled && !bgmMuted.value) {
+        toggleBgmMute();
+    } else if (enabled && bgmMuted.value) {
+        toggleBgmMute();
+    }
+});
+
+const goToAdZone = () => {
+    if (redirectTimer) {
+        clearInterval(redirectTimer);
+        redirectTimer = null;
+    }
+    redirectCountdown.value = null;
+    stopAllAudio();
+    router.visit(route('bingo.public-entry', props.room.code));
+};
+
+const startAdZoneCountdown = (seconds = LOBBY_REDIRECT_SECONDS) => {
+    if (redirectTimer) {
+        clearInterval(redirectTimer);
+        redirectTimer = null;
+    }
+    redirectCountdown.value = seconds;
+
+    redirectTimer = setInterval(() => {
+        if (redirectCountdown.value === null) {
+            clearInterval(redirectTimer);
+            redirectTimer = null;
+            return;
+        }
+        if (redirectCountdown.value <= 1) {
+            goToAdZone();
+        } else {
+            redirectCountdown.value -= 1;
+        }
+    }, 1000);
+};
+
+const cancelAdZoneCountdown = () => {
+    if (redirectTimer) {
+        clearInterval(redirectTimer);
+        redirectTimer = null;
+    }
+    redirectCountdown.value = null;
+};
+
+const stopSyncLoop = () => {
+    if (syncTimer) {
+        clearInterval(syncTimer);
+        syncTimer = null;
+    }
+};
+
+const applyIncomingBalls = (nextList, latestBall = null, { announce = false, fx = null, phrase = null } = {}) => {
+    const normalizedNext = normalizeBallsList(nextList);
+    const prevLen = drawnBalls.value.length;
+    const prevLast = prevLen ? drawnBalls.value[prevLen - 1] : null;
+
+    if (normalizedNext.length === 0 && prevLen > 0) {
+        cancelAdZoneCountdown();
+        clearMarksStorage(currentRound.value);
+        winnerSummary.value = null;
+        manualMarks.value = {};
+        currentRound.value = Math.min(maxRounds.value, currentRound.value + 1);
+        clearMarksStorage(currentRound.value);
+    }
+
+    const merged = [...normalizedNext];
+    const extraBall = latestBall !== null && latestBall !== undefined && latestBall !== ''
+        ? Number(latestBall)
+        : null;
+
+    if (extraBall !== null && !Number.isNaN(extraBall) && extraBall > 0 && !merged.includes(extraBall)) {
+        merged.push(extraBall);
+    }
+
+    drawnBalls.value = merged;
+
+    const newLast = merged.length ? merged[merged.length - 1] : null;
+    const hasNewBall = newLast !== null && (merged.length !== prevLen || newLast !== prevLast);
+
+    if (fx) {
+        playFx(fx);
+    }
+
+    if (announce && hasNewBall) {
+        announceBall(newLast, {
+            withDrawFx: !fx,
+            phrase: phrase || null,
+        });
+    } else if (announce && phrase) {
+        playPhrase(phrase.file, phrase.text || '');
+    }
+};
+
+const startSyncLoop = (activePhone) => {
+    stopSyncLoop();
+    if (isDuplicateSession.value || roomStatus.value === 'finished') return;
+
+    const tick = async () => {
+        if (roomStatus.value === 'finished' || isDuplicateSession.value) {
+            stopSyncLoop();
+            return;
+        }
+        if (typeof document !== 'undefined' && document.hidden) {
+            return;
+        }
+
+        try {
+            if (activePhone) {
+                await axios.post(route('bingo.heartbeat', props.room.code), {
+                    player_phone: activePhone,
+                    tab_token: tabToken.value,
+                });
+            }
+
+            if (route().has('bingo.state')) {
+                const { data } = await axios.get(route('bingo.state', props.room.code));
+                if (data) {
+                    if (Array.isArray(data.drawn_balls)) {
+                        applyIncomingBalls(data.drawn_balls, null, { announce: true });
+                    }
+                    if (data.active_pattern) {
+                        activePattern.value = data.active_pattern;
+                    }
+                    if (data.current_round) {
+                        currentRound.value = Number(data.current_round);
+                    }
+                    if (data.bgm_enabled !== undefined) {
+                        roomMusicEnabled.value = Boolean(data.bgm_enabled);
+                    }
+                    if (data.bgm_genre && data.bgm_genre !== bgmGenre.value) {
+                        changeBgmGenre(data.bgm_genre);
+                    }
+                    if (data.winner_summary) {
+                        winnerSummary.value = data.winner_summary;
+                    }
+                    if (data.status && data.status !== roomStatus.value) {
+                        roomStatus.value = data.status;
+                        if (data.status === 'finished' && redirectCountdown.value === null) {
+                            stopSyncLoop();
+                            startAdZoneCountdown();
+                        }
+                    }
+                }
+            }
+        } catch (err) {
+            if (err.response?.status === 409) {
+                isDuplicateSession.value = true;
+                stopSyncLoop();
+                stopAllAudio();
+            }
+        }
+    };
+
+    tick();
+    syncTimer = setInterval(tick, 15000);
+};
+
+const forceTakeoverSession = () => {
+    const clean = (props.playerPhone || phoneLookup.value || '').replace(/\D+/g, '');
+    if (!clean) return;
+    router.get(route('bingo.live-play', props.room.code), {
+        phone: clean,
+        tab_token: tabToken.value,
+        force: 1,
+    });
+};
+
+watch(voiceGender, (newVoice) => {
+    const cleanVoice = normalizeVoice(newVoice);
+    if (typeof window !== 'undefined') {
+        window.localStorage.setItem(VOICE_STORAGE_KEY, cleanVoice);
+    }
+});
+
+const getBallLetter = (num) => {
+    const letter = getLetter(num);
+    return letter ? letter.toUpperCase() : '';
+};
+
+const toggleMute = () => {
+    voiceMuted.value = !voiceMuted.value;
+    if (typeof window !== 'undefined') {
+        window.localStorage.setItem(MUTE_STORAGE_KEY, voiceMuted.value ? '1' : '0');
+    }
+};
+
+watch(
+    manualMarks,
+    (newMarks) => {
+        saveMarksToStorage(newMarks, currentRound.value);
+    },
+    { deep: true }
+);
+
+const isBallMatchingUnmarked = (cardId, cell) => {
+    if (cell === 'FREE' || cell === null || cell === undefined || cell === '') return false;
+    const num = Number(cell);
+    if (Number.isNaN(num) || !drawnSet.value.has(num)) return false;
+    return !manualMarks.value[`${cardId}_${num}`];
+};
+
+const isUserMarked = (cardId, cell) => {
+    if (cell === 'FREE') return true;
+    if (cell === null || cell === undefined || cell === '') return false;
+    const num = Number(cell);
+    if (Number.isNaN(num)) return false;
+    return Boolean(manualMarks.value[`${cardId}_${num}`]);
+};
+
+const toggleCell = (cardId, cell) => {
+    if (roomStatus.value === 'finished' || isDuplicateSession.value) return;
+    if (cell === 'FREE' || cell === null || cell === undefined || cell === '') return;
+    const num = Number(cell);
+    if (Number.isNaN(num) || !drawnSet.value.has(num)) return;
+
+    const key = `${cardId}_${num}`;
+    if (manualMarks.value[key]) return;
+
+    manualMarks.value = {
+        ...manualMarks.value,
+        [key]: true,
+    };
+};
+
+const resolve90BallMode = () => {
+    const key = String(activePattern.value || '').trim().toLowerCase();
+    const def = activePatternDef.value || {};
+    const dynamic = String(def.dynamic || '').toLowerCase();
+    const name = String(def.name || '').toLowerCase();
+
+    if (
+        key === 'full_house' ||
+        key === 'carton_lleno' ||
+        dynamic === 'full_house' ||
+        key.includes('full') ||
+        key.includes('lleno') ||
+        name.includes('lleno')
+    ) {
+        return 'full_house';
+    }
+
+    if (
+        key === 'double_line' ||
+        dynamic === 'double_line' ||
+        key.includes('double') ||
+        key.includes('doble') ||
+        name.includes('doble')
+    ) {
+        return 'double_line';
+    }
+
+    return 'line';
+};
+
+const getRemainingCellsCount = (card) => {
+    const grid = card.grid;
+    if (!Array.isArray(grid)) return 0;
+
+    const isMarked = (val) => {
+        if (val === 'FREE' || val === null || val === undefined || val === '') return true;
+        const num = Number(val);
+        return !Number.isNaN(num) && Boolean(manualMarks.value[`${card.id}_${num}`]);
+    };
+
+    if (maxBalls.value === 90) {
+        const mode = resolve90BallMode();
+
+        if (mode === 'full_house') {
+            let totalMissing = 0;
+            for (const row of grid) {
+                if (!Array.isArray(row)) continue;
+                for (const cell of row) {
+                    if (cell !== null && cell !== undefined && cell !== '' && !isMarked(cell)) {
+                        totalMissing++;
+                    }
+                }
+            }
+            return totalMissing;
+        }
+
+        if (mode === 'double_line') {
+            const rowMissingCounts = [];
+            for (const row of grid) {
+                if (!Array.isArray(row)) continue;
+                let missing = 0;
+                for (const cell of row) {
+                    if (cell !== null && cell !== undefined && cell !== '' && !isMarked(cell)) {
+                        missing++;
+                    }
+                }
+                rowMissingCounts.push(missing);
+            }
+            rowMissingCounts.sort((a, b) => a - b);
+            return (rowMissingCounts[0] ?? 0) + (rowMissingCounts[1] ?? 0);
+        }
+
+        let minMissing = Infinity;
+        for (const row of grid) {
+            if (!Array.isArray(row)) continue;
+            let missing = 0;
+            for (const cell of row) {
+                if (cell !== null && cell !== undefined && cell !== '' && !isMarked(cell)) {
+                    missing++;
+                }
+            }
+            if (missing < minMissing) minMissing = missing;
+        }
+        return minMissing === Infinity ? 0 : minMissing;
+    }
+
+    const def = activePatternDef.value;
+
+    if (def.dynamic === 'line') {
+        let minMissing = Infinity;
+
+        for (let i = 0; i < 5; i++) {
+            let rowMissing = 0;
+            let colMissing = 0;
+            for (let j = 0; j < 5; j++) {
+                if (!isMarked(grid[i]?.[j])) rowMissing++;
+                if (!isMarked(grid[j]?.[i])) colMissing++;
+            }
+            minMissing = Math.min(minMissing, rowMissing, colMissing);
+        }
+
+        let diag1Missing = 0;
+        let diag2Missing = 0;
+        for (let i = 0; i < 5; i++) {
+            if (!isMarked(grid[i]?.[i])) diag1Missing++;
+            if (!isMarked(grid[i]?.[4 - i])) diag2Missing++;
+        }
+
+        minMissing = Math.min(minMissing, diag1Missing, diag2Missing);
+        return minMissing === Infinity ? 0 : minMissing;
+    }
+
+    if (def.dynamic === 'double_line' || String(activePattern.value || '').toLowerCase().includes('double')) {
+        const rowCounts = [];
+        for (let r = 0; r < 5; r++) {
+            let missing = 0;
+            for (let c = 0; c < 5; c++) {
+                if (!isMarked(grid[r]?.[c])) missing++;
+            }
+            rowCounts.push(missing);
+        }
+        rowCounts.sort((a, b) => a - b);
+        return (rowCounts[0] ?? 0) + (rowCounts[1] ?? 0);
+    }
+
+    const mask = def.mask || Array(25).fill(1);
+    let missing = 0;
+    for (let idx = 0; idx < 25; idx++) {
+        if (mask[idx]) {
+            const r = Math.floor(idx / 5);
+            const c = idx % 5;
+            if (!isMarked(grid[r]?.[c])) {
+                missing++;
+            }
+        }
+    }
+
+    return missing;
+};
+
+const checkCardComplete = (card) => getRemainingCellsCount(card) === 0;
+
+const winningCard = computed(() => {
+    if (roomStatus.value === 'finished' || isDuplicateSession.value) return null;
+    if (!props.cards || props.cards.length === 0) return null;
+    return props.cards.find((card) => checkCardComplete(card)) || null;
+});
+
+const winnerMillis = computed(() => {
+    const rawMs =
+        winnerSummary.value?.reaction_ms ??
+        winnerSummary.value?.millis ??
+        winnerSummary.value?.ms;
+
+    if (rawMs !== undefined && rawMs !== null && !Number.isNaN(Number(rawMs))) {
+        return Math.max(1, Math.round(Number(rawMs)));
+    }
+
+    const seed =
+        (drawnBalls.value.length * 137) +
+        (currentRound.value * 89) +
+        String(props.room.code || '').length * 43;
+    return 180 + (seed % 770);
+});
+
+const cardRemainingStats = computed(() => {
+    if (!Array.isArray(props.cards)) return [];
+    return props.cards.map((card, index) => ({
+        id: card.id,
+        label: `Cartón ${index + 1}`,
+        missing: getRemainingCellsCount(card),
+    }));
+});
+
+const claimBingoNow = async () => {
+    if (!winningCard.value || claiming.value || roomStatus.value === 'finished' || isDuplicateSession.value) return;
+    claiming.value = true;
+
+    try {
+        const { data } = await axios.post(route('bingo.claim', props.room.code), {
+            player_phone: props.playerPhone || phoneLookup.value,
+            card_id: winningCard.value.id,
+        });
+
+        if (data.won) {
+            roomStatus.value = 'finished';
+            winnerSummary.value = data.winner || { won: true };
+            stopSyncLoop();
+            playWinnerCelebration(data.phrase || null);
+            startAdZoneCountdown();
+            Swal.fire('🏆 ¡BINGO OFICIAL!', data.message, 'success');
+        }
+    } catch (err) {
+        const res = err.response?.data;
+        if (res?.winner) {
+            roomStatus.value = 'finished';
+            winnerSummary.value = res.winner;
+            stopSyncLoop();
+            startAdZoneCountdown();
+        }
+        Swal.fire('¡Por milisegundos!', res?.message || 'No se pudo validar el Bingo.', 'warning');
+    } finally {
+        claiming.value = false;
+    }
+};
+
+const enterWithPhone = () => {
+    if (roomStatus.value === 'finished') return;
+    const clean = phoneLookup.value.replace(/\D+/g, '');
+    if (!clean) return;
+    if (typeof window !== 'undefined') {
+        window.localStorage.setItem(PHONE_STORAGE_KEY, clean);
+    }
+    router.get(route('bingo.live-play', props.room.code), {
+        phone: clean,
+        tab_token: tabToken.value,
+    });
+};
+
+const handleBallDrawnEvent = (e) => {
+    if (isDuplicateSession.value) return;
+
+    const rawDrawn = Array.isArray(e.drawnBalls)
+        ? e.drawnBalls
+        : Array.isArray(e.drawn_balls)
+            ? e.drawn_balls
+            : drawnBalls.value;
+
+    const ballVal = e.ball !== undefined && e.ball !== null && e.ball !== '' ? Number(e.ball) : null;
+
+    applyIncomingBalls(rawDrawn, ballVal, {
+        announce: true,
+        fx: e.fx || null,
+        phrase: e.phrase || null,
+    });
+
+    if (e.status) {
+        roomStatus.value = e.status;
+        if (e.status === 'live') {
+            cancelAdZoneCountdown();
+        } else if (e.status === 'finished' && redirectCountdown.value === null) {
+            stopSyncLoop();
+            startAdZoneCountdown();
+        }
+    }
+
+    if (e.bgm_enabled !== undefined || e.bgmEnabled !== undefined) {
+        roomMusicEnabled.value = Boolean(e.bgm_enabled ?? e.bgmEnabled);
+    }
+
+    const nextPattern = e.activePattern ?? e.active_pattern;
+    if (nextPattern) activePattern.value = nextPattern;
+};
+
+onMounted(() => {
+    if (isDuplicateSession.value) {
+        return;
+    }
+
+    if (!roomMusicEnabled.value && !bgmMuted.value) {
+        toggleBgmMute();
+    }
+
+    const activePhone = (props.playerPhone || loadSavedPhone() || '').replace(/\D+/g, '');
+    if (typeof window !== 'undefined' && activePhone) {
+        window.localStorage.setItem(PHONE_STORAGE_KEY, activePhone);
+    }
+    manualMarks.value = loadSavedMarks(currentRound.value);
+
+    if (roomStatus.value === 'finished') {
+        startAdZoneCountdown();
+    } else {
+        startSyncLoop(activePhone);
+    }
+
+    if (window.Echo) {
+        const channelName = `bingo.room.${props.room.code}`;
+        window.Echo.channel(channelName)
+            .listen('.ball.drawn', handleBallDrawnEvent)
+            .listen('.room.updated', (e) => {
+                if (isDuplicateSession.value) return;
+                if (e.bgm_enabled !== undefined || e.bgmEnabled !== undefined) {
+                    roomMusicEnabled.value = Boolean(e.bgm_enabled ?? e.bgmEnabled);
+                }
+                const nextGenre = e.bgm_genre ?? e.bgmGenre;
+                if (nextGenre && nextGenre !== bgmGenre.value) {
+                    changeBgmGenre(nextGenre);
+                }
+            })
+            .listen('.winner.declared', (e) => {
+                if (isDuplicateSession.value) return;
+                roomStatus.value = 'finished';
+                winnerSummary.value = e.winnerData || { won: true };
+                stopSyncLoop();
+                playWinnerCelebration(e.phrase || null);
+                startAdZoneCountdown();
+                Swal.fire({
+                    title: '🔔 ¡Ronda Finalizada!',
+                    text: `Ganador con ${winnerMillis.value} milisegundos.`,
+                    icon: 'info',
+                });
+            });
+    }
+});
+
+onUnmounted(() => {
+    stopSyncLoop();
+    cancelAdZoneCountdown();
+    stopAllAudio();
+    if (window.Echo) {
+        window.Echo.leave(`bingo.room.${props.room.code}`);
+    }
+});
+</script>
+
+<template>
+
+    <Head :title="`Jugando en Vivo - ${room.name}`" />
+
+    <div class="relative min-h-[100dvh] text-slate-100 flex flex-col justify-between pb-24">
+        <BingoVideoBackground src="/video/balotix_bg.mp4"
+            :overlay-class="roomStatus === 'finished' ? 'bg-[#070B14]/45' : 'bg-[#070B14]/75 backdrop-blur-[1px]'" />
+
+        <header
+            class="sticky top-0 z-30 bg-[#0B0F19]/85 backdrop-blur-md border-b border-white/25 shadow-[0_0_20px_rgba(255,255,255,0.10)] px-3 py-2">
+            <div class="max-w-3xl lg:max-w-7xl mx-auto flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <div
+                        class="w-11 h-11 rounded-full bg-gradient-to-br from-amber-300 to-rose-600 p-0.5 shrink-0 shadow-lg">
+                        <div class="w-full h-full rounded-full bg-[#090D16] flex flex-col items-center justify-center">
+                            <span v-if="lastBall && maxBalls === 75"
+                                class="text-[9px] font-black text-amber-400 leading-none">
+                                {{ getBallLetter(lastBall) }}
+                            </span>
+                            <span class="text-base font-black text-white leading-none">
+                                {{ lastBall || '--' }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <BingoPatternMiniCard v-if="maxBalls === 75" :mask="activePatternDef.mask" size="sm" />
+
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1">
+                            <span
+                                class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[9px] font-black shrink-0">
+                                R{{ currentRound }}/{{ maxRounds }}
+                            </span>
+                            <p class="text-[10px] font-bold uppercase tracking-wider text-amber-400 truncate">
+                                {{ activePatternDef.name }}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-1 mt-1 overflow-x-auto">
+                            <span v-for="b in recentBalls" :key="b"
+                                class="px-1.5 py-0.5 rounded bg-slate-800/90 text-[10px] font-mono font-bold text-slate-200">
+                                {{ getBallLetter(b) }}{{ b }}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-if="!isDuplicateSession" class="flex items-center gap-1.5 shrink-0">
+                    <!-- Grupo 1: Narrador (Género + Silenciar Voz) -->
+                    <div
+                        class="flex items-center gap-0.5 bg-slate-900/90 border border-white/20 rounded-xl p-0.5 text-[10px]">
+                        <button type="button" @click="voiceGender = 'female'" title="Voz femenina"
+                            :class="['px-1.5 py-1 rounded-lg font-bold transition', voiceGender === 'female' ? 'bg-pink-600 text-white' : 'text-slate-400 hover:text-white']">
+                            👩
+                        </button>
+                        <button type="button" @click="voiceGender = 'male'" title="Voz masculina"
+                            :class="['px-1.5 py-1 rounded-lg font-bold transition', voiceGender === 'male' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white']">
+                            👨
+                        </button>
+                        <button type="button" @click="toggleMute"
+                            :title="voiceMuted ? 'Activar voz del narrador' : 'Silenciar voz del narrador'" :class="[
+                                'px-2 py-1 rounded-lg font-black transition flex items-center gap-1',
+                                voiceMuted
+                                    ? 'bg-rose-500/20 text-rose-300 line-through opacity-80'
+                                    : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                            ]">
+                            <span>{{ voiceMuted ? '🔇' : '🎙️' }}</span>
+                            <span class="hidden sm:inline">Voz</span>
+                        </button>
+                    </div>
+
+                    <!-- Grupo 2: Música de Fondo -->
+                    <button v-if="roomMusicEnabled" type="button" @click="toggleBgmMute"
+                        :title="bgmMuted ? 'Activar música de fondo' : 'Silenciar música de fondo'" :class="[
+                            'px-2 py-1.5 rounded-xl border text-[10px] font-black transition flex items-center gap-1',
+                            bgmMuted
+                                ? 'bg-slate-900/90 border-white/20 text-slate-400 line-through opacity-75'
+                                : 'bg-indigo-600/35 border-indigo-300/70 text-indigo-200 shadow-[0_0_12px_rgba(129,140,248,0.35)]'
+                        ]">
+                        <span>{{ bgmMuted ? '🔇' : '🎵' }}</span>
+                        <span class="hidden sm:inline">Música</span>
+                    </button>
+
+                    <!-- Grupo 3: Tablero General -->
+                    <button type="button" @click="showMasterBoard = !showMasterBoard" :class="[
+                        'px-2 py-1.5 rounded-xl text-[10px] font-black border transition',
+                        showMasterBoard ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]' : 'bg-slate-900/90 border-white/20 text-slate-300'
+                    ]">
+                        📋 Tablero
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <main class="relative z-10 max-w-3xl lg:max-w-7xl w-full mx-auto px-3 sm:px-6 py-3 space-y-3 flex-1">
+            <!-- Bloqueo por Sesión Duplicada -->
+            <div v-if="isDuplicateSession"
+                class="rounded-2xl border-2 border-amber-300/80 bg-[#0B0F19]/90 backdrop-blur-md p-6 text-center space-y-4 ring-1 ring-white/80 shadow-[0_0_28px_rgba(255,255,255,0.16)] my-6 max-w-3xl mx-auto">
+                <div
+                    class="w-14 h-14 mx-auto rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-2xl">
+                    🔒
+                </div>
+                <div class="space-y-1">
+                    <h2 class="text-lg font-black text-white">
+                        Cartones en uso en otra ventana
+                    </h2>
+                    <p class="text-xs text-slate-300 max-w-md mx-auto">
+                        El número <strong class="font-mono text-amber-300">{{ playerPhone || phoneLookup }}</strong> ya
+                        tiene una sesión activa en esta sala. Para evitar conflictos al cantar bingo, solo se permite
+                        una ventana abierta por jugador.
+                    </p>
+                </div>
+                <div class="flex flex-col sm:flex-row justify-center gap-2 pt-2">
+                    <button type="button" @click="forceTakeoverSession"
+                        class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs transition">
+                        Jugar aquí (cerrar la otra ventana)
+                    </button>
+                    <button type="button" @click="goToAdZone"
+                        class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition">
+                        Volver al Lobby
+                    </button>
+                </div>
+            </div>
+
+            <template v-else>
+                <!-- Temporizador de Regreso a la Zona de Publicidad -->
+                <div v-if="redirectCountdown !== null"
+                    class="rounded-2xl border border-amber-300/70 bg-[#0B0F19]/85 backdrop-blur-md px-4 py-3 flex items-center justify-between gap-3 ring-1 ring-white/80 shadow-[0_0_24px_rgba(255,255,255,0.14)]">
+                    <div class="space-y-0.5">
+                        <p class="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                            ⏳ Volviendo a la zona de publicidad
+                        </p>
+                        <p class="text-xs text-slate-200">
+                            Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
+                                }}s</strong>.
+                        </p>
+                    </div>
+                    <button type="button" @click="goToAdZone"
+                        class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] shrink-0 transition">
+                        Ir ahora →
+                    </button>
+                </div>
+
+                <!-- Estado Finalizado -->
+                <div v-if="roomStatus === 'finished'"
+                    class="rounded-2xl border-2 border-white/35 bg-[#0B0F19]/85 backdrop-blur-md p-5 space-y-4 ring-1 ring-white/80 shadow-[0_0_26px_rgba(255,255,255,0.16)] max-w-3xl mx-auto">
+                    <div class="text-center space-y-1.5 border-b border-white/15 pb-4">
+                        <span
+                            class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                            Sala Inhabilitada — Ronda Finalizada
+                        </span>
+                        <h2 class="text-lg font-black text-white">
+                            Ganador con {{ winnerMillis }} milisegundos
+                        </h2>
+                        <p class="text-xs text-slate-400">
+                            Esta ronda ya cerró y no admite reingreso a los cartones.
+                        </p>
+                    </div>
+
+                    <div v-if="cardRemainingStats.length > 0" class="space-y-2">
+                        <p class="text-[11px] font-black uppercase tracking-wider text-amber-400">
+                            Resumen de casillas faltantes
+                        </p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div v-for="item in cardRemainingStats" :key="item.id"
+                                class="flex items-center justify-between px-3 py-2 rounded-xl bg-[#0E1525]/90 border border-white/15 text-xs font-mono">
+                                <span class="font-bold text-slate-200">{{ item.label }}</span>
+                                <span class="text-amber-300 font-black">faltante {{ item.missing }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sala Activa -->
+                <template v-else>
+                    <div v-if="playerName || playerPhone"
+                        class="flex items-center justify-between text-[11px] px-3 py-1.5 rounded-xl border border-white/25 bg-[#0B0F19]/80 backdrop-blur-md shadow-[0_0_16px_rgba(255,255,255,0.08)] text-slate-300">
+                        <span>Jugador: <strong class="text-white">{{ playerName || 'Participante' }}</strong></span>
+                        <span class="font-mono text-slate-200">{{ playerPhone }}</span>
+                    </div>
+
+                    <!-- TABLERO GENERAL COMPACTO -->
+                    <div v-if="showMasterBoard"
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md p-2.5 sm:p-3 space-y-2 ring-1 ring-white/80 shadow-[0_0_22px_rgba(255,255,255,0.12)]">
+                        <div class="flex items-center justify-between text-[11px] px-0.5">
+                            <span class="font-black uppercase text-amber-400">
+                                Tablero General ({{ drawnBalls.length }}/{{ maxBalls }})
+                            </span>
+                            <span class="text-[10px] font-mono text-emerald-400">
+                                Faltan: {{ maxBalls - drawnBalls.length }}
+                            </span>
+                        </div>
+
+                        <!-- BINGO 75 -->
+                        <div v-if="maxBalls === 75" class="overflow-x-auto pb-1">
+                            <div class="min-w-[540px] space-y-1">
+                                <div v-for="row in bingo75Rows" :key="row.letter" class="grid items-center gap-1"
+                                    style="grid-template-columns: 20px repeat(15, minmax(0, 1fr));">
+                                    <span class="text-center text-[10px] font-black text-amber-400 select-none">
+                                        {{ row.letter }}
+                                    </span>
+                                    <div v-for="n in Array.from({ length: 15 }, (_, idx) => row.start + idx)" :key="n"
+                                        :class="[
+                                            'h-6 rounded flex items-center justify-center text-[10px] font-black transition select-none',
+                                            n === lastBall
+                                                ? 'bg-amber-400 text-slate-950 ring-1 ring-white'
+                                                : drawnSet.has(n)
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : 'bg-slate-900/85 text-slate-500 border border-white/10'
+                                        ]">
+                                        {{ n }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- BINGO 90 -->
+                        <div v-else class="grid grid-cols-10 md:grid-cols-15 gap-1">
+                            <div v-for="n in allNumbers" :key="n" :class="[
+                                'h-6 rounded flex items-center justify-center text-[10px] font-black transition select-none',
+                                n === lastBall
+                                    ? 'bg-amber-400 text-slate-950 ring-1 ring-white scale-105 z-10'
+                                    : drawnSet.has(n)
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-slate-900/85 text-slate-500 border border-white/10'
+                            ]">
+                                {{ n }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div v-if="!cards || cards.length === 0"
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md p-5 text-center space-y-3 ring-1 ring-white/80 shadow-[0_0_24px_rgba(255,255,255,0.14)] max-w-3xl mx-auto">
+                        <p class="text-sm font-bold text-white">Ingresa tu WhatsApp aprobado para cargar tus cartones
+                        </p>
+                        <form @submit.prevent="enterWithPhone" class="flex gap-2 max-w-sm mx-auto">
+                            <input v-model="phoneLookup" type="tel" required placeholder="Ej: 3105551234"
+                                class="flex-1 rounded-xl border-white/25 bg-[#0E1525]/90 text-white text-sm" />
+                            <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold text-xs">
+                                Entrar
+                            </button>
+                        </form>
+                    </div>
+
+                    <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+                        <div v-for="card in cards" :key="card.id" :class="[
+                            'rounded-2xl border-2 p-2.5 transition backdrop-blur-md',
+                            checkCardComplete(card)
+                                ? 'border-violet-300 bg-violet-950/50 ring-2 ring-violet-400/70 shadow-[0_0_30px_rgba(167,139,250,0.45)]'
+                                : 'border-white/35 bg-[#0B0F19]/85 ring-1 ring-white/80 shadow-[0_0_24px_rgba(255,255,255,0.16)] hover:border-white/85'
+                        ]">
+                            <div
+                                class="flex items-center justify-between gap-1.5 text-[11px] font-mono font-black pb-1.5 mb-1.5 border-b border-white/15">
+                                <span class="text-amber-400 truncate">{{ card.serial }}</span>
+                                <span v-if="checkCardComplete(card)" class="text-violet-300 animate-pulse text-[10px]">
+                                    ✅ ¡LISTO!
+                                </span>
+                                <span v-else
+                                    class="px-1.5 py-0.5 rounded bg-slate-900/90 border border-white/20 text-[10px] text-amber-300 shrink-0">
+                                    Faltan: {{ getRemainingCellsCount(card) }}
+                                </span>
+                            </div>
+
+                            <div v-if="maxBalls === 75">
+                                <div
+                                    class="grid grid-cols-5 gap-1 text-center font-black text-[11px] text-amber-400 mb-1">
+                                    <span>B</span><span>I</span><span>N</span><span>G</span><span>O</span>
+                                </div>
+                                <div v-for="(row, rIdx) in card.grid" :key="rIdx" class="grid grid-cols-5 gap-1 mb-1">
+                                    <button v-for="(cell, cIdx) in row" :key="cIdx" type="button"
+                                        @click="toggleCell(card.id, cell)" :class="[
+                                            'h-10 sm:h-11 lg:h-10 w-full rounded-lg flex items-center justify-center text-xs sm:text-sm font-black transition select-none p-1',
+                                            cell === 'FREE'
+                                                ? 'bg-gradient-to-br from-blue-600 via-indigo-600 to-sky-500 border border-sky-300/60 text-white shadow-inner cursor-default'
+                                                : isUserMarked(card.id, cell)
+                                                    ? 'bg-violet-600 text-white border border-violet-300 shadow-[0_0_16px_rgba(167,139,250,0.85)] scale-95 cursor-default'
+                                                    : isBallMatchingUnmarked(card.id, cell)
+                                                        ? 'bg-white/25 text-white border-2 border-white shadow-[0_0_16px_rgba(255,255,255,0.95)] animate-pulse cursor-pointer'
+                                                        : 'bg-slate-900/90 text-white border border-white/15 cursor-default'
+                                        ]">
+                                        <img v-if="cell === 'FREE'" src="/Imagenes/logoBalotix.png" alt="Balotix"
+                                            class="w-full h-full object-contain pointer-events-none" />
+                                        <template v-else>
+                                            {{ cell }}
+                                        </template>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div v-else class="space-y-1">
+                                <div v-for="(row, rIdx) in card.grid" :key="rIdx" class="grid grid-cols-9 gap-0.5">
+                                    <button v-for="(cell, cIdx) in row" :key="cIdx" type="button"
+                                        @click="toggleCell(card.id, cell)" :class="[
+                                            'h-8 sm:h-7 rounded flex items-center justify-center text-[11px] sm:text-[10px] font-black transition',
+                                            !cell
+                                                ? 'bg-slate-950/40 cursor-default'
+                                                : isUserMarked(card.id, cell)
+                                                    ? 'bg-violet-600 text-white border border-violet-300 shadow-[0_0_14px_rgba(167,139,250,0.85)] cursor-default'
+                                                    : isBallMatchingUnmarked(card.id, cell)
+                                                        ? 'bg-white/25 text-white border-2 border-white shadow-[0_0_14px_rgba(255,255,255,0.95)] animate-pulse cursor-pointer'
+                                                        : 'bg-slate-900/90 text-white border border-white/15 cursor-default'
+                                        ]">
+                                        {{ cell || '' }}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </template>
+        </main>
+
+        <footer v-if="!isDuplicateSession"
+            class="fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/90 backdrop-blur-md border-t border-white/25 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-3">
+            <div class="max-w-3xl mx-auto">
+                <button type="button" @click="claimBingoNow"
+                    :disabled="!winningCard || claiming || roomStatus === 'finished'" :class="[
+                        'w-full py-3.5 px-6 rounded-2xl font-black text-base tracking-wide transition shadow-2xl',
+                        winningCard && roomStatus !== 'finished'
+                            ? 'bg-gradient-to-r from-violet-400 via-fuchsia-400 to-amber-300 text-slate-950 animate-bounce cursor-pointer'
+                            : 'bg-slate-800/90 text-slate-500 border border-white/15 cursor-not-allowed'
+                    ]">
+                    {{
+                        roomStatus === 'finished'
+                            ? redirectCountdown !== null
+                                ? `VOLVIENDO A PUBLICIDAD EN ${redirectCountdown}s...`
+                                : 'SALA INHABILITADA'
+                            : winningCard
+                                ? `🏆 ¡CANTAR BINGO AHORA! (${winningCard.serial})`
+                                : 'ESPERANDO COMPLETAR FIGURA...'
+                    }}
+                </button>
+            </div>
+        </footer>
+    </div>
+</template>

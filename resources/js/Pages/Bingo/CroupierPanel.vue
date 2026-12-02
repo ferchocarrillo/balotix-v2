@@ -1,0 +1,1136 @@
+<script setup>
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { Head, usePage, router, Link } from '@inertiajs/vue3';
+import BingoPatternMiniCard from '@/Components/BingoPatternMiniCard.vue';
+import BingoVideoBackground from '@/Components/BingoVideoBackground.vue';
+import { useBingoAudio } from '@/Composables/useBingoAudio';
+import axios from 'axios';
+import Swal from 'sweetalert2';
+
+const props = defineProps({
+    room: Object,
+    stats: Object,
+    auditStats: {
+        type: Object,
+        default: () => ({
+            summary: {
+                total_cards: 0,
+                has_winner: 0,
+                completed_unclaimed: 0,
+                missing_1: 0,
+                missing_2: 0,
+                missing_3_plus: 0,
+            },
+        }),
+    },
+    pollData: {
+        type: Object,
+        default: () => ({
+            enabled: false,
+            total_votes: 0,
+            counts: {},
+            percentages: {},
+        }),
+    },
+});
+
+const page = usePage();
+const patternsCatalog = computed(() => page.props.bingoPatternsCatalog || {});
+
+const drawnBalls = ref([...(props.room.drawn_balls || [])]);
+const roomStatus = ref(props.room.status || 'ready');
+const winnerSummary = ref(props.room.winner_summary || null);
+const roundsHistory = ref([...(props.room.rounds_history || [])]);
+const currentRound = ref(Number(props.room.current_round || 1));
+const maxRounds = computed(() => Number(props.room.max_rounds_allowed || 1));
+const pendingRounds = computed(() => Math.max(0, maxRounds.value - currentRound.value));
+const isPrivateRoom = computed(() => props.room.billing_type !== 'internal' || Number(props.room.prize_amount || 0) > 0);
+
+const activePattern = ref((props.room.winning_patterns && props.room.winning_patterns[0]) || 'full_house');
+const patternFilter = ref('');
+const livePoll = ref({ ...props.pollData });
+const drawing = ref(false);
+
+const drawMode = ref(props.room.draw_mode || 'manual');
+const autoSeconds = ref(Number(props.room.auto_draw_seconds || 5));
+const autoRunning = ref(false);
+const autoCountdown = ref(autoSeconds.value);
+const voiceGender = ref(props.room.announcer_voice || 'female');
+const voiceMuted = ref(false);
+
+// Estado maestro de música ambiental para toda la sala
+const roomMusicEnabled = ref(props.room.bgm_enabled !== undefined ? Boolean(props.room.bgm_enabled) : true);
+const togglingMusic = ref(false);
+
+let autoTimer = null;
+
+const maxBalls = computed(() => Number(props.room.ball_type || 75));
+const allNumbers = computed(() => Array.from({ length: maxBalls.value }, (_, i) => i + 1));
+const lastBall = computed(() => (drawnBalls.value.length ? drawnBalls.value[drawnBalls.value.length - 1] : null));
+
+const bingo75Rows = computed(() => [
+    { letter: 'B', start: 1, end: 15 },
+    { letter: 'I', start: 16, end: 30 },
+    { letter: 'N', start: 31, end: 45 },
+    { letter: 'G', start: 46, end: 60 },
+    { letter: 'O', start: 61, end: 75 },
+]);
+
+const PHRASE_POOLS = {
+    inicio: [
+        { file: 'inicio_01.mp3', text: '¡Arrancamos! Mucha suerte para todos en esta ronda.' },
+        { file: 'inicio_02.mp3', text: '¡Empieza a rodar la suerte! Atentos a sus cartones.' },
+        { file: 'inicio_03.mp3', text: '¡Primera etapa del juego! Vamos marcando con calma.' },
+        { file: 'inicio_04.mp3', text: '¡La suerte ya está en juego! Ojo bien puesto en cada balota.' },
+    ],
+    ritmo: [
+        { file: 'ritmo_01.mp3', text: '¡El juego se ha puesto interesante!' },
+        { file: 'ritmo_02.mp3', text: '¡Se empieza a calentar la sala, nadie se duerma!' },
+        { file: 'ritmo_03.mp3', text: '¡Van cayendo las balotas y ya se sienten los primeros suspiros!' },
+        { file: 'ritmo_04.mp3', text: '¡Qué buena ronda estamos viviendo, revisen bien esos cartones!' },
+    ],
+    animo: [
+        { file: 'animo_01.mp3', text: '¡Todavía tienen oportunidad, cualquier balota cambia la historia!' },
+        { file: 'animo_02.mp3', text: '¡La suerte está de tu lado, no pierdas la fe en tu cartón!' },
+        { file: 'animo_03.mp3', text: '¡Falta poco para que caiga la balota ganadora, sigue atento!' },
+        { file: 'animo_04.mp3', text: '¡Aquí nadie ha ganado todavía, el premio sigue esperando dueño!' },
+    ],
+    tension: [
+        { file: 'tension_01.mp3', text: '¡Atención en la sala! Ya hay jugadores a una sola balota.' },
+        { file: 'tension_02.mp3', text: '¡Cuidado que esto se define en cualquier segundo!' },
+        { file: 'tension_03.mp3', text: '¡Corazones a mil! Alguien está a un paso de gritar ¡BINGO!' },
+        { file: 'tension_04.mp3', text: '¡Ojo que la próxima balota puede traer ganador!' },
+    ],
+    ganador: [
+        { file: 'ganador_01.mp3', text: '¡Tenemos posible ganador! Verificando cartón en pantalla.' },
+        { file: 'ganador_02.mp3', text: '¡BINGO confirmado! Felicitaciones al ganador de esta ronda.' },
+        { file: 'ganador_03.mp3', text: '¡Qué jugada! Prepárense que ya viene la siguiente ronda.' },
+    ],
+};
+
+const {
+    isPlaying,
+    getLetter,
+    playFx,
+    playPhrase,
+    pickPhraseFromPool,
+    announceBall,
+    playWinnerCelebration,
+    resetRoundAudio,
+    stopAllAudio,
+    bgmGenre,
+    bgmMuted,
+    availableGenres,
+    toggleBgmMute,
+    changeBgmGenre,
+    ensureBgmStarted,
+} = useBingoAudio({
+    voiceGender,
+    muted: voiceMuted,
+    ballType: maxBalls,
+});
+
+watch(voiceGender, () => {
+    stopAllAudio();
+});
+
+const formatGenreLabel = (key) => {
+    if (key === 'mix') return '🎲 Mix Variado';
+    return key
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (l) => l.toUpperCase());
+};
+
+const toggleRoomMusic = async () => {
+    if (togglingMusic.value) return;
+    const nextState = !roomMusicEnabled.value;
+    roomMusicEnabled.value = nextState;
+
+    if (!nextState && !bgmMuted.value) {
+        toggleBgmMute();
+    } else if (nextState && bgmMuted.value) {
+        toggleBgmMute();
+    } else if (nextState) {
+        ensureBgmStarted();
+    }
+
+    if (route().has('bingo-rooms.toggle-music')) {
+        togglingMusic.value = true;
+        try {
+            await axios.post(route('bingo-rooms.toggle-music', props.room.id), {
+                bgm_enabled: nextState,
+            });
+        } catch {
+            // Si falla la red, mantiene el estado local
+        } finally {
+            togglingMusic.value = false;
+        }
+    }
+};
+
+const lastPhraseBallIndex = ref(-99);
+
+const roomPatternsList = computed(() => {
+    const allowedKeys = props.room.winning_patterns?.length
+        ? props.room.winning_patterns
+        : Object.keys(patternsCatalog.value);
+    const q = patternFilter.value.trim().toLowerCase();
+
+    return allowedKeys
+        .map((key) => {
+            const def = patternsCatalog.value[key];
+            return def ? { key, ...def } : null;
+        })
+        .filter((item) => item && (!q || item.name.toLowerCase().includes(q)));
+});
+
+const leadingPollPattern = computed(() => {
+    if (!livePoll.value || !livePoll.value.total_votes) return null;
+    const entries = Object.entries(livePoll.value.counts || {});
+    if (!entries.length) return null;
+    entries.sort((a, b) => b[1] - a[1]);
+    const [topKey, topVotes] = entries[0];
+    if (topVotes <= 0) return null;
+    return {
+        key: topKey,
+        label: patternsCatalog.value[topKey]?.name || topKey,
+        votes: topVotes,
+        percentage: livePoll.value.percentages?.[topKey] || 0,
+    };
+});
+
+const resolveAutomaticPhrase = (totalDrawn) => {
+    if (drawMode.value === 'auto' && autoSeconds.value <= 3) return null;
+    if (totalDrawn - lastPhraseBallIndex.value < 8) return null;
+
+    let poolKey = null;
+    if (totalDrawn >= 1 && totalDrawn <= 6) {
+        poolKey = 'inicio';
+    } else if (totalDrawn >= 15 && totalDrawn <= 32) {
+        poolKey = 'ritmo';
+    } else if (totalDrawn > 32) {
+        poolKey = totalDrawn % 16 === 0 ? 'tension' : 'animo';
+    }
+
+    if (!poolKey) return null;
+    const chosen = pickPhraseFromPool(PHRASE_POOLS[poolKey]);
+    if (chosen) {
+        lastPhraseBallIndex.value = totalDrawn;
+    }
+    return chosen;
+};
+
+const broadcastAudioCue = async ({ fx = null, phrase = null } = {}) => {
+    if (!route().has('bingo-rooms.audio-cue')) return;
+    try {
+        await axios.post(route('bingo-rooms.audio-cue', props.room.id), {
+            fx,
+            phrase,
+        });
+    } catch {
+        // Si falla la red, al menos sonó localmente
+    }
+};
+
+const triggerManualPhrase = (category) => {
+    const chosen = pickPhraseFromPool(PHRASE_POOLS[category]);
+    if (chosen) {
+        playPhrase(chosen.file, chosen.text);
+        broadcastAudioCue({ phrase: chosen });
+    }
+};
+
+const triggerManualFx = (fileName) => {
+    playFx(fileName);
+    broadcastAudioCue({ fx: fileName });
+};
+
+const toggleMute = () => {
+    voiceMuted.value = !voiceMuted.value;
+    if (voiceMuted.value) {
+        stopAllAudio();
+    } else if (roomMusicEnabled.value) {
+        ensureBgmStarted();
+    }
+};
+
+const changePattern = async (patternKey) => {
+    activePattern.value = patternKey;
+    try {
+        await axios.post(route('bingo-rooms.set-pattern', props.room.id), { pattern: patternKey });
+    } catch {
+        Swal.fire('Error', 'No se pudo sincronizar el patrón con la sala.', 'error');
+    }
+};
+
+const startLiveRoom = () => {
+    router.post(route('bingo-rooms.start-live', props.room.id), {}, {
+        preserveScroll: true,
+        onSuccess: () => {
+            roomStatus.value = 'live';
+            if (drawMode.value === 'auto') {
+                startAutoLoop();
+            }
+        },
+    });
+};
+
+const drawNextBall = async () => {
+    if (drawing.value || roomStatus.value === 'finished' || drawnBalls.value.length >= maxBalls.value) {
+        stopAutoLoop();
+        return;
+    }
+
+    drawing.value = true;
+    try {
+        const nextBallIndex = drawnBalls.value.length + 1;
+        const autoPhrase = resolveAutomaticPhrase(nextBallIndex);
+
+        const { data } = await axios.post(route('bingo-rooms.draw-ball', props.room.id), {
+            phrase: autoPhrase,
+        });
+
+        drawnBalls.value = data.drawn_balls;
+        roomStatus.value = 'live';
+
+        const finalPhrase = data.phrase || autoPhrase;
+        announceBall(data.ball, { withDrawFx: true, phrase: finalPhrase });
+
+        autoCountdown.value = autoSeconds.value;
+    } catch (err) {
+        stopAutoLoop();
+        Swal.fire('Atención', err.response?.data?.message || 'No se pudo sacar la balota.', 'warning');
+    } finally {
+        drawing.value = false;
+    }
+};
+
+const startAutoLoop = () => {
+    stopAutoLoop();
+    if (roomStatus.value === 'finished') return;
+    autoRunning.value = true;
+    autoCountdown.value = autoSeconds.value;
+
+    autoTimer = setInterval(() => {
+        if (roomStatus.value === 'finished') {
+            stopAutoLoop();
+            return;
+        }
+        if (isPlaying.value) {
+            return;
+        }
+        if (autoCountdown.value <= 1) {
+            drawNextBall();
+        } else {
+            autoCountdown.value -= 1;
+        }
+    }, 1000);
+};
+
+const stopAutoLoop = () => {
+    autoRunning.value = false;
+    if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+    }
+};
+
+const startNextRound = async () => {
+    try {
+        const { data } = await axios.post(route('bingo-rooms.next-round', props.room.id), {
+            pattern: activePattern.value,
+        });
+
+        currentRound.value = data.current_round;
+        roomStatus.value = 'live';
+        drawnBalls.value = [];
+        winnerSummary.value = null;
+        lastPhraseBallIndex.value = -99;
+        resetRoundAudio();
+
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'success',
+            title: `Inició la Ronda ${data.current_round} de ${maxRounds.value}`,
+            showConfirmButton: false,
+            timer: 2500,
+        });
+
+        if (drawMode.value === 'auto') {
+            startAutoLoop();
+        }
+    } catch (err) {
+        Swal.fire('Atención', err.response?.data?.message || 'No se pudo iniciar la siguiente ronda.', 'warning');
+    }
+};
+
+const viewPaymentProof = (item) => {
+    if (!item?.payment_proof_url) return;
+    const isPdf = item.payment_proof_url.toLowerCase().endsWith('.pdf');
+
+    Swal.fire({
+        title: `Soporte de Pago - Ronda R${item.round}`,
+        html: `
+            <div class="text-left text-sm space-y-2">
+                <p><strong>Ganador:</strong> ${item.player_name} (${item.card_serial})</p>
+                ${item.payment_reference ? `<p><strong>Referencia:</strong> <span class="font-mono">${item.payment_reference}</span></p>` : ''}
+                ${item.paid_at ? `<p><strong>Fecha:</strong> ${item.paid_at}</p>` : ''}
+                <div class="mt-3 flex justify-center">
+                    ${isPdf
+                ? `<a href="${item.payment_proof_url}" target="_blank" class="px-4 py-2 bg-indigo-600 text-white rounded-lg font-bold">Abrir Comprobante PDF</a>`
+                : `<img src="${item.payment_proof_url}" alt="Soporte de pago" class="max-h-80 rounded-lg border border-slate-300 object-contain" />`
+            }
+                </div>
+            </div>
+        `,
+        confirmButtonText: 'Cerrar',
+        confirmButtonColor: '#334155',
+    });
+};
+
+const toggleWinnerPaid = async (roundNumber) => {
+    const targetItem = roundsHistory.value.find((r) => Number(r.round) === Number(roundNumber));
+    const currentlyPaid = Boolean(targetItem?.paid);
+
+    // Caso 1: Ya está pagado -> confirmar antes de revertir a pendiente
+    if (currentlyPaid) {
+        const confirmUndo = await Swal.fire({
+            title: '¿Revertir pago de premio?',
+            text: isPrivateRoom.value
+                ? 'Se marcará como pendiente y se eliminará el soporte adjunto.'
+                : 'Se marcará nuevamente como pendiente de pago.',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Sí, revertir',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#d97706',
+        });
+
+        if (!confirmUndo.isConfirmed) return;
+
+        try {
+            const { data } = await axios.post(route('bingo-rooms.winners.mark-paid', {
+                bingoRoom: props.room.id,
+                roundNumber,
+            }));
+            roundsHistory.value = data.rounds_history;
+        } catch (err) {
+            Swal.fire('Error', err.response?.data?.message || 'No se pudo actualizar el estado de pago.', 'error');
+        }
+        return;
+    }
+
+    // Caso 2: Bingo privado -> exigir soporte de pago antes de marcar pagado
+    if (isPrivateRoom.value) {
+        const { value: formValues } = await Swal.fire({
+            title: `Soporte de Pago (Ronda R${roundNumber})`,
+            html: `
+                <div class="text-left space-y-3 text-sm">
+                    <p class="text-slate-600">Adjunta la captura de transferencia (Nequi, Daviplata o banco) para registrar este premio como pagado.</p>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Comprobante (JPG, PNG, WEBP o PDF) *</label>
+                        <input id="swal-proof-file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
+                            class="block w-full text-xs text-slate-700 border border-slate-300 rounded-lg p-2" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-700 mb-1">Referencia o número de aprobación (opcional)</label>
+                        <input id="swal-proof-ref" type="text" maxlength="100" placeholder="Ej: M12345678"
+                            class="block w-full text-sm border border-slate-300 rounded-lg px-3 py-2" />
+                    </div>
+                </div>
+            `,
+            showCancelButton: true,
+            confirmButtonText: 'Guardar y Marcar Pagado',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#059669',
+            preConfirm: () => {
+                const fileInput = document.getElementById('swal-proof-file');
+                const refInput = document.getElementById('swal-proof-ref');
+                const file = fileInput?.files?.[0];
+
+                if (!file) {
+                    Swal.showValidationMessage('Debes seleccionar una imagen o PDF como soporte de pago.');
+                    return false;
+                }
+                if (file.size > 5 * 1024 * 1024) {
+                    Swal.showValidationMessage('El archivo no puede superar los 5 MB.');
+                    return false;
+                }
+
+                return {
+                    file,
+                    reference: refInput?.value?.trim() || '',
+                };
+            },
+        });
+
+        if (!formValues) return;
+
+        try {
+            const formData = new FormData();
+            formData.append('payment_proof', formValues.file);
+            if (formValues.reference) {
+                formData.append('payment_reference', formValues.reference);
+            }
+
+            const { data } = await axios.post(
+                route('bingo-rooms.winners.mark-paid', {
+                    bingoRoom: props.room.id,
+                    roundNumber,
+                }),
+                formData,
+                { headers: { 'Content-Type': 'multipart/form-data' } }
+            );
+            roundsHistory.value = data.rounds_history;
+            Swal.fire('Pagado', 'El premio y su soporte de pago quedaron registrados.', 'success');
+        } catch (err) {
+            const msg = err.response?.data?.errors?.payment_proof?.[0]
+                || err.response?.data?.message
+                || 'No se pudo guardar el soporte de pago.';
+            Swal.fire('Error', msg, 'error');
+        }
+        return;
+    }
+
+    // Caso 3: Bingo interno / de la casa -> cambio directo
+    try {
+        const { data } = await axios.post(route('bingo-rooms.winners.mark-paid', {
+            bingoRoom: props.room.id,
+            roundNumber,
+        }));
+        roundsHistory.value = data.rounds_history;
+    } catch (err) {
+        Swal.fire('Error', err.response?.data?.message || 'No se pudo actualizar el estado de pago.', 'error');
+    }
+};
+
+onMounted(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.getVoices();
+    }
+
+    if (!roomMusicEnabled.value && !bgmMuted.value) {
+        toggleBgmMute();
+    }
+
+    if (window.Echo) {
+        window.Echo.channel(`bingo.room.${props.room.code}`)
+            .listen('.ball.drawn', (e) => {
+                if (e.drawnBalls) drawnBalls.value = e.drawnBalls;
+                if (e.status) roomStatus.value = e.status;
+                if (e.activePattern) activePattern.value = e.activePattern;
+            })
+            .listen('.room.updated', (e) => {
+                if (e.bgm_enabled !== undefined || e.bgmEnabled !== undefined) {
+                    const nextVal = Boolean(e.bgm_enabled ?? e.bgmEnabled);
+                    roomMusicEnabled.value = nextVal;
+                    if (!nextVal && !bgmMuted.value) toggleBgmMute();
+                    if (nextVal && bgmMuted.value) toggleBgmMute();
+                }
+            })
+            .listen('.poll.updated', (e) => {
+                if (e.pollResults) livePoll.value = e.pollResults;
+            })
+            .listen('.winner.declared', (e) => {
+                stopAutoLoop();
+                roomStatus.value = 'finished';
+                winnerSummary.value = e.winnerData;
+
+                const exists = roundsHistory.value.some((h) => Number(h.round) === Number(e.winnerData.round));
+                if (!exists) {
+                    roundsHistory.value.push(e.winnerData);
+                }
+
+                const winPhrase = pickPhraseFromPool(PHRASE_POOLS.ganador);
+                playWinnerCelebration(winPhrase);
+
+                Swal.fire({
+                    title: `🎉 ¡GANADOR RONDA ${e.winnerData.round || currentRound.value}!`,
+                    html: `<strong>${e.winnerData.player_name}</strong> (${e.winnerData.player_phone})<br>Cartón: <b>${e.winnerData.card_serial}</b><br>Balotas jugadas: ${e.winnerData.total_balls_drawn}`,
+                    icon: 'success',
+                }).then(() => {
+                    router.reload({ only: ['auditStats', 'room'] });
+                });
+            });
+    }
+});
+
+onUnmounted(() => {
+    stopAutoLoop();
+    stopAllAudio();
+    if (window.Echo) {
+        window.Echo.leave(`bingo.room.${props.room.code}`);
+    }
+});
+
+const handleGenreChange = async (newGenre) => {
+    changeBgmGenre(newGenre);
+    if (route().has('bingo-rooms.toggle-music')) {
+        try {
+            await axios.post(route('bingo-rooms.toggle-music', props.room.id), {
+                bgm_genre: newGenre,
+            });
+        } catch {
+            // Ignorar error de red
+        }
+    }
+};
+</script>
+
+<template>
+
+    <Head :title="roomStatus === 'finished' ? `Resultados - ${room.name}` : `Croupier en Vivo - ${room.name}`" />
+
+    <div class="relative min-h-screen text-slate-100 p-4 sm:p-6">
+        <BingoVideoBackground src="/video/balotix_bg.mp4" overlay-class="bg-[#070B14]/80 backdrop-blur-[1px]" />
+        <div class="relative z-10 max-w-7xl mx-auto space-y-6">
+            <!-- Encabezado de Sala e Indicador de Rondas -->
+            <div
+                class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 sm:p-5">
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span v-if="roomStatus === 'finished'"
+                            class="px-2.5 py-0.5 rounded-full text-xs font-black bg-sky-500 text-slate-950">
+                            RESULTADOS DE SALA
+                        </span>
+                        <span v-else class="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-400 text-slate-950">
+                            CONSOLA CROUPIER
+                        </span>
+
+                        <span
+                            class="font-mono text-xs text-amber-300 bg-slate-900/90 px-2 py-0.5 rounded border border-white/20">
+                            {{ room.code }}
+                        </span>
+                        <span
+                            class="px-2.5 py-0.5 rounded-full text-xs font-black bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                            RONDA {{ currentRound }} DE {{ maxRounds }} ({{ pendingRounds }} pendiente{{ pendingRounds
+                                === 1 ? '' : 's' }})
+                        </span>
+                    </div>
+                    <h1 class="text-xl font-black text-white mt-1">{{ room.name }}</h1>
+                    <p class="text-xs text-slate-300">
+                        Cartones aprobados en juego: <strong class="text-emerald-400">{{ stats.approved_cards
+                            }}</strong> ({{ stats.approved_orders }} órdenes) • Balotas cantadas: <strong
+                            class="text-amber-300">{{ drawnBalls.length }} / {{ maxBalls }}</strong>
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <template v-if="roomStatus !== 'finished'">
+                        <!-- Interruptor Global de Música Ambiental de la Sala -->
+                        <button type="button" @click="toggleRoomMusic" :disabled="togglingMusic"
+                            :title="roomMusicEnabled ? 'Desactivar música en toda la sala' : 'Activar música en toda la sala'"
+                            :class="[
+                                'px-3 py-2 rounded-xl text-xs font-black border transition flex items-center gap-1.5',
+                                roomMusicEnabled
+                                    ? 'bg-indigo-600/30 border-indigo-300/70 text-indigo-200 hover:bg-indigo-600/40 shadow-[0_0_14px_rgba(129,140,248,0.3)]'
+                                    : 'bg-slate-900/90 border-white/20 text-slate-400 hover:text-slate-200'
+                            ]">
+                            <span>{{ roomMusicEnabled ? '🎵' : '🔇' }}</span>
+                            <span>Música {{ roomMusicEnabled ? 'ON' : 'OFF' }}</span>
+                        </button>
+
+                        <div
+                            class="flex items-center gap-1 bg-slate-900/90 border border-white/20 rounded-xl p-1 text-xs">
+                            <button type="button" @click="voiceGender = 'female'"
+                                :class="['px-2.5 py-1 rounded-lg font-bold', voiceGender === 'female' ? 'bg-pink-600 text-white' : 'text-slate-400']">
+                                👩 Mujer
+                            </button>
+                            <button type="button" @click="voiceGender = 'male'"
+                                :class="['px-2.5 py-1 rounded-lg font-bold', voiceGender === 'male' ? 'bg-sky-600 text-white' : 'text-slate-400']">
+                                👨 Hombre
+                            </button>
+                            <button type="button" @click="toggleMute"
+                                class="px-2.5 py-1 rounded-lg font-bold text-slate-300 hover:bg-slate-800">
+                                {{ voiceMuted ? '🔇' : '🔊' }}
+                            </button>
+                        </div>
+
+                        <a :href="route('bingo.public-entry', room.code)" target="_blank"
+                            class="px-3.5 py-2 rounded-xl border border-white/25 bg-slate-900/90 hover:bg-slate-800 text-xs font-bold text-slate-200">
+                            Lobby Público ↗
+                        </a>
+
+                        <button v-if="roomStatus !== 'live'" type="button" @click="startLiveRoom"
+                            class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-lg">
+                            ▶ Abrir Sala en Vivo
+                        </button>
+                    </template>
+
+                    <template v-else>
+                        <Link :href="route('bingo-rooms.collection.show', room.id)"
+                            class="px-3.5 py-2 rounded-xl border border-amber-400/50 bg-amber-500/20 hover:bg-amber-500/30 text-xs font-bold text-amber-200">
+                            Ver Caja y Órdenes
+                        </Link>
+                        <Link :href="route('superadmin.bingo-rooms.index')"
+                            class="px-3.5 py-2 rounded-xl border border-white/25 bg-slate-900/90 hover:bg-slate-800 text-xs font-bold text-slate-200">
+                            ← Volver a Salas
+                        </Link>
+                    </template>
+                </div>
+            </div>
+
+            <!-- Alerta de Ganador Oficial de Ronda + Botón Siguiente Ronda -->
+            <div v-if="winnerSummary"
+                class="rounded-2xl border-2 border-emerald-300 bg-emerald-950/75 backdrop-blur-md ring-1 ring-white/20 shadow-[0_0_28px_rgba(52,211,153,0.3)] p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div>
+                    <span class="text-xs font-black uppercase tracking-wider text-emerald-300">
+                        🏆 Ganador Oficial — Ronda {{ winnerSummary.round || currentRound }}
+                    </span>
+                    <h2 class="text-2xl font-black text-white mt-0.5">
+                        {{ winnerSummary.player_name }} ({{ winnerSummary.player_phone }})
+                    </h2>
+                    <p class="text-xs text-emerald-200 mt-1">
+                        Serial Ganador: <strong>{{ winnerSummary.card_serial }}</strong> • Figura: <strong>{{
+                            patternsCatalog[winnerSummary.pattern]?.name || winnerSummary.pattern }}</strong> • Balotas:
+                        <strong>{{ winnerSummary.total_balls_drawn }}</strong> • Hora: <strong>{{
+                            winnerSummary.claimed_at }}</strong>
+                    </p>
+                </div>
+
+                <button v-if="currentRound < maxRounds" type="button" @click="startNextRound"
+                    class="px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-xl shrink-0">
+                    ▶ Iniciar Ronda {{ currentRound + 1 }} de {{ maxRounds }} →
+                </button>
+                <span v-else
+                    class="px-4 py-2 rounded-xl bg-slate-900/90 border border-white/25 text-xs font-bold text-slate-200">
+                    ✅ Todas las rondas completadas
+                </span>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- VISTA DE RESULTADOS POST-PARTIDA (CUANDO STATUS = FINISHED) -->
+            <!-- ========================================================= -->
+            <template v-if="roomStatus === 'finished'">
+                <!-- Tarjetas de Estadísticas de Cierre -->
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                    <div
+                        class="rounded-2xl border border-emerald-400/50 bg-emerald-950/60 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-4">
+                        <p class="text-[11px] font-bold uppercase text-emerald-300">Ganador Único</p>
+                        <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.has_winner || 0 }}</p>
+                        <p class="text-[11px] text-emerald-200/80">Primero en cantar ¡Bingo!</p>
+                    </div>
+
+                    <div
+                        class="rounded-2xl border border-teal-400/50 bg-teal-950/60 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-4">
+                        <p class="text-[11px] font-bold uppercase text-teal-300">Sin Cantar a Tiempo</p>
+                        <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.completed_unclaimed || 0 }}
+                        </p>
+                        <p class="text-[11px] text-teal-200/80">Llenaron pero llegaron tarde</p>
+                    </div>
+
+                    <div
+                        class="rounded-2xl border border-amber-400/50 bg-amber-950/60 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-4">
+                        <p class="text-[11px] font-bold uppercase text-amber-300">A 1 Balota</p>
+                        <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.missing_1 || 0 }}</p>
+                        <p class="text-[11px] text-amber-200/80">Faltó 1 número</p>
+                    </div>
+
+                    <div
+                        class="rounded-2xl border border-sky-400/50 bg-sky-950/60 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-4">
+                        <p class="text-[11px] font-bold uppercase text-sky-300">A 2 Balotas</p>
+                        <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.missing_2 || 0 }}</p>
+                        <p class="text-[11px] text-sky-200/80">Faltaron 2 números</p>
+                    </div>
+
+                    <div
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.12)] p-4 col-span-2 sm:col-span-1">
+                        <p class="text-[11px] font-bold uppercase text-slate-300">A 3+ Balotas</p>
+                        <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.missing_3_plus || 0 }}</p>
+                        <p class="text-[11px] text-slate-400">
+                            Resto de cartones ({{ auditStats.summary.total_cards || stats.approved_cards }} total)
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Cartón Maestro y Control de Pago de Premio -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <div
+                        class="lg:col-span-7 rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 sm:p-5 space-y-4">
+                        <div class="flex items-center justify-between border-b border-white/15 pb-3">
+                            <h3 class="text-xs font-black uppercase tracking-wider text-white">
+                                Cartón Maestro Final ({{ maxBalls }} Balotas)
+                            </h3>
+                            <span class="text-xs font-mono text-emerald-400">
+                                Salieron: {{ drawnBalls.length }} • Quedaron en tómbola: {{ maxBalls - drawnBalls.length
+                                }}
+                            </span>
+                        </div>
+
+                        <div v-if="maxBalls === 75" class="overflow-x-auto pb-1">
+                            <div class="min-w-[680px] space-y-1.5">
+                                <div v-for="row in bingo75Rows" :key="row.letter" class="grid items-center gap-1.5"
+                                    style="grid-template-columns: 28px repeat(15, minmax(0, 1fr));">
+                                    <span class="text-center text-xs font-black text-amber-400 select-none">
+                                        {{ row.letter }}
+                                    </span>
+
+                                    <div v-for="n in Array.from({ length: 15 }, (_, idx) => row.start + idx)" :key="n"
+                                        :class="[
+                                            'h-8 rounded-lg flex items-center justify-center text-xs font-black transition',
+                                            n === lastBall
+                                                ? 'bg-amber-400 text-slate-950 ring-2 ring-white'
+                                                : drawnBalls.includes(n)
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : 'bg-slate-900/85 text-slate-500 border border-white/10'
+                                        ]">
+                                        {{ n }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-else class="grid grid-cols-6 sm:grid-cols-10 gap-1.5">
+                            <div v-for="n in allNumbers" :key="n" :class="[
+                                'h-8 rounded-lg flex items-center justify-center text-xs font-black transition',
+                                n === lastBall
+                                    ? 'bg-amber-400 text-slate-950 ring-2 ring-white'
+                                    : drawnBalls.includes(n)
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-slate-900/85 text-slate-500 border border-white/10'
+                            ]">
+                                {{ n }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div
+                        class="lg:col-span-5 rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] overflow-hidden">
+                        <div class="px-4 py-3 border-b border-white/15 flex items-center justify-between">
+                            <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
+                                🏆 Ganador Oficial por Ronda (Control de Pago)
+                            </h3>
+                            <span class="text-[11px] text-slate-300">{{ roundsHistory.length }} ronda(s)</span>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-white/15 text-xs">
+                                <thead class="bg-[#0E1525]/90 text-slate-300 text-[10px] uppercase">
+                                    <tr>
+                                        <th class="px-4 py-2.5 text-left">Ronda</th>
+                                        <th class="px-4 py-2.5 text-left">Ganador / WhatsApp</th>
+                                        <th class="px-4 py-2.5 text-right">Estado Premio</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-white/10">
+                                    <tr v-for="item in roundsHistory" :key="item.round" class="hover:bg-white/5">
+                                        <td class="px-4 py-3 font-mono font-black text-indigo-300">
+                                            R{{ item.round }}
+                                        </td>
+                                        <td class="px-4 py-3">
+                                            <p class="font-bold text-white">{{ item.player_name }}</p>
+                                            <p class="text-[11px] font-mono text-slate-300">{{ item.player_phone }} • {{
+                                                item.card_serial }}</p>
+                                        </td>
+                                        <td class="px-4 py-3 text-right">
+                                            <div class="inline-flex items-center justify-end gap-1.5">
+                                                <button v-if="item.paid && item.payment_proof_url" type="button"
+                                                    @click="viewPaymentProof(item)"
+                                                    class="px-2.5 py-1.5 rounded-lg font-bold text-[11px] border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 transition"
+                                                    title="Ver soporte de pago">
+                                                    Ver soporte
+                                                </button>
+                                                <button type="button" @click="toggleWinnerPaid(item.round)" :class="[
+                                                    'px-3 py-1.5 rounded-lg font-black text-[11px] border transition',
+                                                    item.paid
+                                                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                                                        : 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                                                ]">
+                                                    {{ item.paid ? '✓ Pagado' : 'Marcar Pagado' }}
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
+            <!-- ========================================================= -->
+            <!-- VISTA EN VIVO (CONSOLA CROUPIER ACTIVA)                    -->
+            <!-- ========================================================= -->
+            <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Columna Izquierda: Patrón Activo, Tómbola y Ambiente -->
+                <div class="lg:col-span-5 space-y-5">
+                    <div
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
+                                1. Patrón Activo (Ronda {{ currentRound }})
+                            </h3>
+                            <span class="text-[11px] text-slate-300">{{ roomPatternsList.length }} figuras</span>
+                        </div>
+
+                        <div v-if="leadingPollPattern"
+                            class="p-3 rounded-xl border border-blue-400/50 bg-blue-950/45 flex items-center justify-between gap-2">
+                            <div>
+                                <p class="text-[10px] font-black uppercase text-blue-300">
+                                    🗳️ Favorito Encuesta ({{ livePoll.total_votes }} votos)
+                                </p>
+                                <p class="text-xs font-bold text-white">
+                                    {{ leadingPollPattern.label }} ({{ leadingPollPattern.percentage }}%)
+                                </p>
+                            </div>
+                            <button type="button" @click="changePattern(leadingPollPattern.key)"
+                                class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-black text-[11px] shrink-0">
+                                Aplicar
+                            </button>
+                        </div>
+
+                        <input v-model="patternFilter" type="text" placeholder="Filtrar figura activa..."
+                            class="w-full rounded-lg border-white/25 bg-[#0E1525]/90 text-white text-xs py-1.5" />
+
+                        <div class="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                            <button v-for="pat in roomPatternsList" :key="pat.key" type="button"
+                                @click="changePattern(pat.key)" :class="[
+                                    'text-left p-2 rounded-xl border transition flex items-center gap-2',
+                                    activePattern === pat.key
+                                        ? 'border-amber-300 bg-amber-400/20 text-white shadow-[0_0_12px_rgba(251,191,36,0.25)]'
+                                        : 'border-white/15 bg-[#0E1525]/85 text-slate-300 hover:text-white hover:border-white/35'
+                                ]">
+                                <BingoPatternMiniCard :mask="pat.mask" size="sm" />
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-[11px] font-black truncate">{{ pat.name }}</p>
+                                    <p class="text-[9px] opacity-75">{{ pat.category }}</p>
+                                </div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Tómbola -->
+                    <div
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-5 text-center space-y-4">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-black uppercase tracking-wider text-slate-300">
+                                2. Tómbola ({{ drawnBalls.length }} / {{ maxBalls }})
+                            </h3>
+                            <div class="flex gap-1 bg-slate-900/90 p-1 rounded-lg border border-white/20 text-[11px]">
+                                <button type="button" @click="drawMode = 'manual'; stopAutoLoop()"
+                                    :class="['px-2 py-0.5 rounded font-bold', drawMode === 'manual' ? 'bg-blue-600 text-white' : 'text-slate-400']">
+                                    Manual
+                                </button>
+                                <button type="button" @click="drawMode = 'auto'"
+                                    :class="['px-2 py-0.5 rounded font-bold', drawMode === 'auto' ? 'bg-emerald-600 text-white' : 'text-slate-400']">
+                                    Automática
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-if="drawMode === 'auto'"
+                            class="p-3 rounded-xl bg-[#0E1525]/90 border border-white/15 space-y-2 text-left">
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-slate-300">Velocidad entre balotas:</span>
+                                <strong class="text-emerald-400">{{ autoSeconds }} segundos</strong>
+                            </div>
+                            <input type="range" min="2" max="20" step="1" v-model.number="autoSeconds" class="w-full" />
+                        </div>
+
+                        <div
+                            class="mx-auto w-32 h-32 rounded-full bg-gradient-to-br from-amber-300 via-amber-500 to-rose-600 p-1 shadow-[0_0_28px_rgba(251,191,36,0.35)] flex items-center justify-center">
+                            <div
+                                class="w-full h-full rounded-full bg-[#090D16] flex flex-col items-center justify-center">
+                                <span v-if="lastBall && maxBalls === 75"
+                                    class="text-sm font-black text-amber-400 leading-none">
+                                    {{ getLetter(lastBall) ? getLetter(lastBall).toUpperCase() : '' }}
+                                </span>
+                                <span class="text-4xl font-black text-white leading-tight">
+                                    {{ lastBall || '--' }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div v-if="drawMode === 'manual'">
+                            <button type="button" @click="drawNextBall"
+                                :disabled="drawing || drawnBalls.length >= maxBalls"
+                                class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-rose-500 hover:brightness-110 disabled:opacity-40 text-slate-950 font-black text-base shadow-xl transition">
+                                {{ drawing ? 'Sacando balota...' : '🎱 SACAR SIGUIENTE BALOTA' }}
+                            </button>
+                        </div>
+
+                        <div v-else class="space-y-2">
+                            <button v-if="!autoRunning" type="button" @click="startAutoLoop"
+                                :disabled="drawnBalls.length >= maxBalls"
+                                class="w-full py-4 px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-black text-sm shadow-xl transition">
+                                ▶ INICIAR TÓMBOLA AUTOMÁTICA ({{ autoSeconds }}s)
+                            </button>
+                            <button v-else type="button" @click="stopAutoLoop"
+                                class="w-full py-4 px-6 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-sm shadow-xl transition">
+                                ⏸ PAUSAR AUTO-TÓMBOLA (Siguiente en {{ autoCountdown }}s)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Frases de Ambiente, Música y Efectos FX -->
+                    <div
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
+                                🎙️ Ambiente, Música y Efectos
+                            </h3>
+                            <select v-if="roomMusicEnabled && availableGenres.length > 1" :value="bgmGenre"
+                                @change="handleGenreChange($event.target.value)"
+                                class="rounded-lg border-white/25 bg-[#0E1525]/90 text-[11px] font-bold text-indigo-300 py-1 px-2">
+                                <option v-for="g in availableGenres" :key="g" :value="g">
+                                    {{ formatGenreLabel(g) }}
+                                </option>
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                            <button type="button" @click="triggerManualPhrase('inicio')"
+                                class="px-2.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/20 font-bold text-slate-200">
+                                ▶ Inicio
+                            </button>
+                            <button type="button" @click="triggerManualPhrase('ritmo')"
+                                class="px-2.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/20 font-bold text-slate-200">
+                                🔥 Ritmo
+                            </button>
+                            <button type="button" @click="triggerManualPhrase('animo')"
+                                class="px-2.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/20 font-bold text-slate-200">
+                                💪 Ánimo
+                            </button>
+                            <button type="button" @click="triggerManualPhrase('tension')"
+                                class="px-2.5 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/20 font-bold text-rose-300">
+                                ⚡ Tensión
+                            </button>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 text-[11px] pt-1">
+                            <button type="button" @click="triggerManualFx('ding.mp3')"
+                                class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-bold text-amber-300">
+                                🔔 Aviso (Ding)
+                            </button>
+                            <button type="button" @click="triggerManualFx('drum_roll.mp3')"
+                                class="px-2.5 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 font-bold text-indigo-300">
+                                🥁 Redoble
+                            </button>
+                            <button type="button"
+                                @click="playWinnerCelebration(pickPhraseFromPool(PHRASE_POOLS.ganador))"
+                                class="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 font-bold text-emerald-300">
+                                🎉 Celebrar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Columna Derecha: Cartón Maestro + Historial de Ganadores -->
+                <div class="lg:col-span-7 space-y-6">
+                    <div
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 sm:p-5 space-y-4">
+                        <div class="flex items-center justify-between border-b border-white/15 pb-3">
+                            <h3 class="text-xs font-black uppercase tracking-wider text-white">
+                                Cartón Maestro de Control ({{ maxBalls }} Balotas)
+                            </h3>
+                            <span class="text-xs font-mono text-emerald-400">
+                                Salieron: {{ drawnBalls.length }} • Faltan: {{ maxBalls - drawnBalls.length }}
+                            </span>
+                        </div>
+
+                        <div v-if="maxBalls === 75" class="overflow-x-auto pb-1">
+                            <div class="min-w-[680px] space-y-1.5">
+                                <div v-for="row in bingo75Rows" :key="row.letter" class="grid items-center gap-1.5"
+                                    style="grid-template-columns: 28px repeat(15, minmax(0, 1fr));">
+                                    <span class="text-center text-xs font-black text-amber-400 select-none">
+                                        {{ row.letter }}
+                                    </span>
+
+                                    <div v-for="n in Array.from({ length: 15 }, (_, idx) => row.start + idx)" :key="n"
+                                        :class="[
+                                            'h-8 rounded-lg flex items-center justify-center text-xs font-black transition',
+                                            n === lastBall
+                                                ? 'bg-amber-400 text-slate-950 ring-2 ring-white scale-105'
+                                                : drawnBalls.includes(n)
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : 'bg-slate-900/85 text-slate-500 border border-white/10'
+                                        ]">
+                                        {{ n }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-else class="grid grid-cols-6 sm:grid-cols-10 gap-1.5">
+                            <div v-for="n in allNumbers" :key="n" :class="[
+                                'h-8 rounded-lg flex items-center justify-center text-xs font-black transition',
+                                n === lastBall
+                                    ? 'bg-amber-400 text-slate-950 ring-2 ring-white scale-110'
+                                    : drawnBalls.includes(n)
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-slate-900/85 text-slate-500 border border-white/10'
+                            ]">
+                                {{ n }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Historial Auditado de Ganadores para Pagos -->
+                    <div
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] overflow-hidden">
+                        <div class="px-4 py-3 border-b border-white/15 flex items-center justify-between">
+                            <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
+                                🏆 Ganador Oficial por Ronda (Control de Pagos)
+                            </h3>
+                            <span class="text-[11px] text-slate-300">{{ roundsHistory.length }} ronda(s)</span>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-white/15 text-xs">
+                                <thead class="bg-[#0E1525]/90 text-slate-300 text-[10px] uppercase">
+                                    <tr>
+                                        <th class="px-4 py-2.5 text-left">Ronda</th>
+                                        <th class="px-4 py-2.5 text-left">Ganador / WhatsApp</th>
+                                        <th class="px-4 py-2.5 text-left">Cartón / Figura</th>
+                                        <th class="px-4 py-2.5 text-right">Estado Premio</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-white/10">
+                                    <tr v-for="item in roundsHistory" :key="item.round" class="hover:bg-white/5">
+                                        <td class="px-4 py-3 font-mono font-black text-indigo-300">
+                                            R{{ item.round }}
+                                        </td>
+                                        <td class="px-4 py-3">
+                                            <p class="font-bold text-white">{{ item.player_name }}</p>
+                                            <p class="text-[11px] font-mono text-slate-300">{{ item.player_phone }}</p>
+                                        </td>
+                                        <td class="px-4 py-3">
+                                            <p class="font-mono font-bold text-amber-300">{{ item.card_serial }}</p>
+                                            <p class="text-[11px] text-slate-300">
+                                                {{ patternsCatalog[item.pattern]?.name || item.pattern }} • {{
+                                                    item.total_balls_drawn }} balotas
+                                            </p>
+                                        </td>
+                                        <td class="px-4 py-3 text-right">
+                                            <div class="inline-flex items-center justify-end gap-1.5">
+                                                <button v-if="item.paid && item.payment_proof_url" type="button"
+                                                    @click="viewPaymentProof(item)"
+                                                    class="px-2.5 py-1.5 rounded-lg font-bold text-[11px] border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 transition"
+                                                    title="Ver soporte de pago">
+                                                    Ver soporte
+                                                </button>
+                                                <button type="button" @click="toggleWinnerPaid(item.round)" :class="[
+                                                    'px-3 py-1.5 rounded-lg font-black text-[11px] border transition',
+                                                    item.paid
+                                                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                                                        : 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                                                ]">
+                                                    {{ item.paid ? '✓ Pagado' : 'Marcar Pagado' }}
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    <tr v-if="!roundsHistory || roundsHistory.length === 0">
+                                        <td colspan="4" class="px-4 py-6 text-center text-slate-400">
+                                            Aún no hay ganador registrado en este sorteo.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</template>
