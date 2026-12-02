@@ -1,0 +1,889 @@
+{
+  "_AuthenticatedLayout-CT05fuEG.js": {
+    "file": "assets/AuthenticatedLayout-CT05fuEG.js",
+    "name": "AuthenticatedLayout",
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "_BingoConfiguratorModal-DdL7uo6k.js": {
+    "file": "assets/BingoConfiguratorModal-DdL7uo6k.js",
+    "name": "BingoConfiguratorModal",
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "_GuestLayout-D2t1oSsB.js": {
+    "file": "assets/GuestLayout-D2t1oSsB.js",
+    "name": "GuestLayout",
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "_InputError-DCCbEaVX.js": {
+    "file": "assets/InputError-DCCbEaVX.js",
+    "name": "InputError",
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "_PrimaryButton-_s9FX6X0.js": {
+    "file": "assets/PrimaryButton-_s9FX6X0.js",
+    "name": "PrimaryButton",
+    "imports": [
+      "resources/js/app.js",
+      "__plugin-vue_export-helper-BDNMzG2s.js"
+    ]
+  },
+  "_TextInput-BnITK4o8.js": {
+    "file": "assets/TextInput-BnITK4o8.js",
+    "name": "TextInput",
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "__plugin-vue_export-helper-BDNMzG2s.js": {
+    "file": "assets/_plugin-vue_export-helper-BDNMzG2s.js",
+    "name": "_plugin-vue_export-helper"
+  },
+  "_sweetalert2.all-WlyD84bl.js": {
+    "file": "assets/sweetalert2.all-WlyD84bl.js",
+    "name": "sweetalert2.all",
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "_useBingoAudio-DJwvGqSx.js": {
+    "file": "assets/useBingoAudio-DJwvGqSx.js",
+    "name": "useBingoAudio",
+    "imports": [
+      "resources/js/app.js"
+    ],
+    "assets": [
+      "assets/Animal Katseye-CEHswJMw.mp3",
+      "assets/BIG BANG Haru Haru-BXejkNqB.mp3",
+      "assets/Body to Body -BTS-DiZykdYn.mp3",
+      "assets/Champion BLACKPINK-qzf6BOeJ.mp3",
+      "assets/Chk Chk Boom Stray Kids-dCRuJVEZ.mp3",
+      "assets/Gabriela KATSEYE-BnzUB0Hg.mp3",
+      "assets/Gee-D-R7j42H.mp3",
+      "assets/Golden Huntrix-BCVZF1pH.mp3",
+      "assets/Hootie Frutti KATSEYE-D99kmb_I.mp3",
+      "assets/How You Like That BLACKPINK-hXGcR-vy.mp3",
+      "assets/NORMAL - BTS-CjDl-0oJ.mp3",
+      "assets/PINKY UP MV KATSEYE-CemPfMV6.mp3",
+      "assets/ROSE y Bruno Mars - APT-NCuvkJ8H.mp3",
+      "assets/SORRY_ SORRY SUPER JUNIOR-BUTG4Fmk.mp3",
+      "assets/SWIM - BTS-B3Tos4Zm.mp3",
+      "assets/Spring Day - BTS-4Wh0Ts7o.mp3",
+      "assets/El Africano - Wilfrido Vargas-D3-Sz4TC.mp3",
+      "assets/El Grillero-DTeCmOS-.mp3",
+      "assets/El Hombre Divertido Wilfrido Vargas-DyZwd2Lo.mp3",
+      "assets/Guallando-Ckxt0-LQ.mp3",
+      "assets/LA MORENA Oro Solido-DMErbaL8.mp3",
+      "assets/LAGRIMAS - ROBERTO BLADES-X21HVwZN.mp3",
+      "assets/La Faldita-BKncS0sn.mp3",
+      "assets/La Quiero A Morir - Sergio Vargas-B_jmHlmg.mp3",
+      "assets/La Ventanita - Sergio Vargas-B1c_aRq9.mp3",
+      "assets/Lastima de tanto amor  - Sergio Vargas-BFLtTi3w.mp3",
+      "assets/Si Algún Dia La Ves  - Sergio Vargas-DuurNnmy.mp3",
+      "assets/TRECE AÑOS - WILFRIDO VARGAS-DzdwF4DS.mp3",
+      "assets/A La Antigüita - Calibre 50-CsLROpWd.mp3",
+      "assets/Agradecido Con El De Arriba - Traviesos De La Sierra Letra-BkYZUqQB.mp3",
+      "assets/Aventurero - Yeison Jiménez (Video Oficial)-DpWH7azN.mp3",
+      "assets/Cabecita Dura - La Arrolladora Banda El Limón-N77C6o9E.mp3",
+      "assets/Destino Final Yeison Jimenez_ Luis Alfonso-K0UKq0JM.mp3",
+      "assets/El Mayor de Los Ranas - Victor Valverde x JR Torres-DklFk7Rp.mp3",
+      "assets/El Precio De Tu Error - Luis Alfonso-BdDjHx8J.mp3",
+      "assets/Eslabo Armado_ Peso Pluma - Ella Baila Sola-CfAT7VnS.mp3",
+      "assets/La buena y la mala - Banda Tierra Sagrada-Cu0it9AJ.mp3",
+      "assets/Mi Último Deseo - Banda Los Recoditos-Bs6Fv63W.mp3",
+      "assets/NI QUE FUERAS LA MAS BUENA - ALZATE-DzfRhKQf.mp3",
+      "assets/Ni Tengo Ni Necesito - Yeison Jimenez-B0BiRJZv.mp3",
+      "assets/Olvido Intencional - Espinoza Paz-BRS7ORr5.mp3",
+      "assets/Te Felicito - Gerardo Coronel-Coh89TzE.mp3",
+      "assets/Te Hubieras Ido Antes (Letra) - Pipe Bueno-C9YrjW2K.mp3",
+      "assets/Te Hubieras Ido Antes- Julion Alvarez-C-VgLRxi.mp3",
+      "assets/Te Parece Poco- Pipe Bueno-BoFo1fpS.mp3",
+      "assets/Tú - Carin Leon-BaID2V2S.mp3",
+      "assets/YA ME CANSE - ALZATE - (VIDEO OFICIAL)-dIN7jytX.mp3",
+      "assets/A rodar mi vida-CElrkwsN.mp3",
+      "assets/Andrés Calamaro - Flaca-BS1zGj8j.mp3",
+      "assets/Escudo Y Espada-CFGeH34L.mp3",
+      "assets/Fito Paez -  Mariposa tecknicolor-Cy8Fi4hi.mp3",
+      "assets/La pachanga-CXjbUedr.mp3",
+      "assets/Lobo-hombre en París-Di9U9Ufc.mp3",
+      "assets/Los Enanitos Verdes - Eterna Soledad-BafGfwtU.mp3",
+      "assets/Los Fabulosos Cadillacs - Mal Bicho-qx4aIZMn.mp3",
+      "assets/Los Prisioneros - El Baile De Los Que Sobran-CZrVVV4b.mp3",
+      "assets/Mil Horas-B8VQ8na0.mp3",
+      "assets/Oye Mi Amor-DjlusnDQ.mp3",
+      "assets/Pericos - Me Late-2ibN-GQ6.mp3",
+      "assets/Persiana Americana-C2FtrG40.mp3",
+      "assets/Rata Blanca - La Leyenda Del Hada Y El Mago-IPANiaDh.mp3",
+      "assets/Rata Blanca - Mujer Amante-BeE2JfkJ.mp3",
+      "assets/Tren Al Sur-ClNS33N_.mp3",
+      "assets/Vestido De Cristal_ Kraken-B9CYqKl3.mp3",
+      "assets/ANDY MONTAÑEZ - CASI TE ENVIDIO-DyWG_blK.mp3",
+      "assets/Aquél Viejo Motel-CkKc92gI.mp3",
+      "assets/Calibre 50 - Si Te Pudiera Mentir (LETRA)-eIbEKv-t.mp3",
+      "assets/Cinco Noches-Dx80GILw.mp3",
+      "assets/Eddie Santiago - Cada Vez Otra Vez-C_NA_STq.mp3",
+      "assets/Eddie Santiago - Qué Locura Enamorarme De Ti-Bfgzqlnb.mp3",
+      "assets/Galy Galiano - La Cita-eQhQwX-g.mp3",
+      "assets/Lloraras-BvAcNumA.mp3",
+      "assets/Manos De Tijera - Yiyo Sarante-vuFQ2iLl.mp3",
+      "assets/Marc Anthony - Flor Pálida-DXu2QGhv.mp3",
+      "assets/Quiero Morir En Tu Piel-B6zHtmUn.mp3",
+      "assets/Si no la tengo - Diablos Locos-IN2k_Myg.mp3",
+      "assets/Amparito-CJIGWaqz.mp3",
+      "assets/Así Te Quiero Yo-iL3qeEZp.mp3",
+      "assets/Buscándote-9rrXU_Bg.mp3",
+      "assets/Canto de La Montaña (Audio Oficial)-DCsd2AOE.mp3",
+      "assets/Colegiala-BXSMfa4O.mp3",
+      "assets/El Son Del Tren-Ay783cDV.mp3",
+      "assets/LA PERRA DE PARRA - Anan-CpAXRCfz.mp3",
+      "assets/La Casa De Fernando-KisBZmrx.mp3",
+      "assets/La Saporrita - Luis Felipe González-B220J6i7.mp3",
+      "assets/Los Hispanos - Cariñito-kGZfnjtj.mp3",
+      "assets/Amarte Más No Pude - Diomedes Díaz-BJb1OdnH.mp3",
+      "assets/El Látigo-BtmjVaXV.mp3",
+      "assets/El Mocoso_ Silvio Brito - Video-Bf8zkBxv.mp3",
+      "assets/El Terremoto-B0fXhBY4.mp3",
+      "assets/La Creciente-BKeHblLa.mp3",
+      "assets/Lucero Espiritual-CUxRgBGF.mp3",
+      "assets/Mi Hermano Y Yo_ Los Hermanos Zuleta-Dfp6e3p3.mp3",
+      "assets/Muere Una Flor_ Binomio De Oro-DVLhzAn0.mp3",
+      "assets/Muere Una Flor-Cmc9PvS5.mp3",
+      "assets/No Comprendi Tu Amor-BgaDkM-b.mp3",
+      "assets/Parranda en el Cafetal-DYezxb4i.mp3",
+      "assets/Relicario De Besos-DsZwxy6v.mp3",
+      "assets/Señora-C12xdpfx.mp3",
+      "assets/Sin Medir Distancias_ Diomedes Díaz-DRKFe9aE.mp3",
+      "assets/Vendaval-Bbo-mqIm.mp3"
+    ]
+  },
+  "public/audio/bingo/bgm/kpop/Animal Katseye.mp3": {
+    "file": "assets/Animal Katseye-CEHswJMw.mp3",
+    "src": "public/audio/bingo/bgm/kpop/Animal Katseye.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/BIG BANG Haru Haru.mp3": {
+    "file": "assets/BIG BANG Haru Haru-BXejkNqB.mp3",
+    "src": "public/audio/bingo/bgm/kpop/BIG BANG Haru Haru.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/Body to Body -BTS.mp3": {
+    "file": "assets/Body to Body -BTS-DiZykdYn.mp3",
+    "src": "public/audio/bingo/bgm/kpop/Body to Body -BTS.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/Champion BLACKPINK.mp3": {
+    "file": "assets/Champion BLACKPINK-qzf6BOeJ.mp3",
+    "src": "public/audio/bingo/bgm/kpop/Champion BLACKPINK.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/Chk Chk Boom Stray Kids.mp3": {
+    "file": "assets/Chk Chk Boom Stray Kids-dCRuJVEZ.mp3",
+    "src": "public/audio/bingo/bgm/kpop/Chk Chk Boom Stray Kids.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/Gabriela KATSEYE.mp3": {
+    "file": "assets/Gabriela KATSEYE-BnzUB0Hg.mp3",
+    "src": "public/audio/bingo/bgm/kpop/Gabriela KATSEYE.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/Gee.mp3": {
+    "file": "assets/Gee-D-R7j42H.mp3",
+    "src": "public/audio/bingo/bgm/kpop/Gee.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/Golden Huntrix.mp3": {
+    "file": "assets/Golden Huntrix-BCVZF1pH.mp3",
+    "src": "public/audio/bingo/bgm/kpop/Golden Huntrix.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/Hootie Frutti KATSEYE.mp3": {
+    "file": "assets/Hootie Frutti KATSEYE-D99kmb_I.mp3",
+    "src": "public/audio/bingo/bgm/kpop/Hootie Frutti KATSEYE.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/How You Like That BLACKPINK.mp3": {
+    "file": "assets/How You Like That BLACKPINK-hXGcR-vy.mp3",
+    "src": "public/audio/bingo/bgm/kpop/How You Like That BLACKPINK.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/NORMAL - BTS.mp3": {
+    "file": "assets/NORMAL - BTS-CjDl-0oJ.mp3",
+    "src": "public/audio/bingo/bgm/kpop/NORMAL - BTS.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/PINKY UP MV KATSEYE.mp3": {
+    "file": "assets/PINKY UP MV KATSEYE-CemPfMV6.mp3",
+    "src": "public/audio/bingo/bgm/kpop/PINKY UP MV KATSEYE.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/ROSE y Bruno Mars - APT.mp3": {
+    "file": "assets/ROSE y Bruno Mars - APT-NCuvkJ8H.mp3",
+    "src": "public/audio/bingo/bgm/kpop/ROSE y Bruno Mars - APT.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/SORRY, SORRY SUPER JUNIOR.mp3": {
+    "file": "assets/SORRY_ SORRY SUPER JUNIOR-BUTG4Fmk.mp3",
+    "src": "public/audio/bingo/bgm/kpop/SORRY, SORRY SUPER JUNIOR.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/SWIM - BTS.mp3": {
+    "file": "assets/SWIM - BTS-B3Tos4Zm.mp3",
+    "src": "public/audio/bingo/bgm/kpop/SWIM - BTS.mp3"
+  },
+  "public/audio/bingo/bgm/kpop/Spring Day - BTS.mp3": {
+    "file": "assets/Spring Day - BTS-4Wh0Ts7o.mp3",
+    "src": "public/audio/bingo/bgm/kpop/Spring Day - BTS.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/El Africano - Wilfrido Vargas.mp3": {
+    "file": "assets/El Africano - Wilfrido Vargas-D3-Sz4TC.mp3",
+    "src": "public/audio/bingo/bgm/merengue/El Africano - Wilfrido Vargas.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/El Grillero.mp3": {
+    "file": "assets/El Grillero-DTeCmOS-.mp3",
+    "src": "public/audio/bingo/bgm/merengue/El Grillero.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/El Hombre Divertido Wilfrido Vargas.mp3": {
+    "file": "assets/El Hombre Divertido Wilfrido Vargas-DyZwd2Lo.mp3",
+    "src": "public/audio/bingo/bgm/merengue/El Hombre Divertido Wilfrido Vargas.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/Guallando.mp3": {
+    "file": "assets/Guallando-Ckxt0-LQ.mp3",
+    "src": "public/audio/bingo/bgm/merengue/Guallando.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/LA MORENA Oro Solido.mp3": {
+    "file": "assets/LA MORENA Oro Solido-DMErbaL8.mp3",
+    "src": "public/audio/bingo/bgm/merengue/LA MORENA Oro Solido.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/LAGRIMAS - ROBERTO BLADES.mp3": {
+    "file": "assets/LAGRIMAS - ROBERTO BLADES-X21HVwZN.mp3",
+    "src": "public/audio/bingo/bgm/merengue/LAGRIMAS - ROBERTO BLADES.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/La Faldita.mp3": {
+    "file": "assets/La Faldita-BKncS0sn.mp3",
+    "src": "public/audio/bingo/bgm/merengue/La Faldita.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/La Quiero A Morir - Sergio Vargas.mp3": {
+    "file": "assets/La Quiero A Morir - Sergio Vargas-B_jmHlmg.mp3",
+    "src": "public/audio/bingo/bgm/merengue/La Quiero A Morir - Sergio Vargas.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/La Ventanita - Sergio Vargas.mp3": {
+    "file": "assets/La Ventanita - Sergio Vargas-B1c_aRq9.mp3",
+    "src": "public/audio/bingo/bgm/merengue/La Ventanita - Sergio Vargas.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/Lastima de tanto amor  - Sergio Vargas.mp3": {
+    "file": "assets/Lastima de tanto amor  - Sergio Vargas-BFLtTi3w.mp3",
+    "src": "public/audio/bingo/bgm/merengue/Lastima de tanto amor  - Sergio Vargas.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/Si Algún Dia La Ves  - Sergio Vargas.mp3": {
+    "file": "assets/Si Algún Dia La Ves  - Sergio Vargas-DuurNnmy.mp3",
+    "src": "public/audio/bingo/bgm/merengue/Si Algún Dia La Ves  - Sergio Vargas.mp3"
+  },
+  "public/audio/bingo/bgm/merengue/TRECE AÑOS - WILFRIDO VARGAS.mp3": {
+    "file": "assets/TRECE AÑOS - WILFRIDO VARGAS-DzdwF4DS.mp3",
+    "src": "public/audio/bingo/bgm/merengue/TRECE AÑOS - WILFRIDO VARGAS.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/A La Antigüita - Calibre 50.mp3": {
+    "file": "assets/A La Antigüita - Calibre 50-CsLROpWd.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/A La Antigüita - Calibre 50.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Agradecido Con El De Arriba - Traviesos De La Sierra Letra.mp3": {
+    "file": "assets/Agradecido Con El De Arriba - Traviesos De La Sierra Letra-BkYZUqQB.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Agradecido Con El De Arriba - Traviesos De La Sierra Letra.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Aventurero - Yeison Jiménez (Video Oficial).mp3": {
+    "file": "assets/Aventurero - Yeison Jiménez (Video Oficial)-DpWH7azN.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Aventurero - Yeison Jiménez (Video Oficial).mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Cabecita Dura - La Arrolladora Banda El Limón.mp3": {
+    "file": "assets/Cabecita Dura - La Arrolladora Banda El Limón-N77C6o9E.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Cabecita Dura - La Arrolladora Banda El Limón.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Destino Final Yeison Jimenez, Luis Alfonso.mp3": {
+    "file": "assets/Destino Final Yeison Jimenez_ Luis Alfonso-K0UKq0JM.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Destino Final Yeison Jimenez, Luis Alfonso.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/El Mayor de Los Ranas - Victor Valverde x JR Torres.mp3": {
+    "file": "assets/El Mayor de Los Ranas - Victor Valverde x JR Torres-DklFk7Rp.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/El Mayor de Los Ranas - Victor Valverde x JR Torres.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/El Precio De Tu Error - Luis Alfonso.mp3": {
+    "file": "assets/El Precio De Tu Error - Luis Alfonso-BdDjHx8J.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/El Precio De Tu Error - Luis Alfonso.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Eslabo Armado, Peso Pluma - Ella Baila Sola.mp3": {
+    "file": "assets/Eslabo Armado_ Peso Pluma - Ella Baila Sola-CfAT7VnS.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Eslabo Armado, Peso Pluma - Ella Baila Sola.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/La buena y la mala - Banda Tierra Sagrada.mp3": {
+    "file": "assets/La buena y la mala - Banda Tierra Sagrada-Cu0it9AJ.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/La buena y la mala - Banda Tierra Sagrada.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Mi Último Deseo - Banda Los Recoditos.mp3": {
+    "file": "assets/Mi Último Deseo - Banda Los Recoditos-Bs6Fv63W.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Mi Último Deseo - Banda Los Recoditos.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/NI QUE FUERAS LA MAS BUENA - ALZATE.mp3": {
+    "file": "assets/NI QUE FUERAS LA MAS BUENA - ALZATE-DzfRhKQf.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/NI QUE FUERAS LA MAS BUENA - ALZATE.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Ni Tengo Ni Necesito - Yeison Jimenez.mp3": {
+    "file": "assets/Ni Tengo Ni Necesito - Yeison Jimenez-B0BiRJZv.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Ni Tengo Ni Necesito - Yeison Jimenez.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Olvido Intencional - Espinoza Paz.mp3": {
+    "file": "assets/Olvido Intencional - Espinoza Paz-BRS7ORr5.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Olvido Intencional - Espinoza Paz.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Te Felicito - Gerardo Coronel.mp3": {
+    "file": "assets/Te Felicito - Gerardo Coronel-Coh89TzE.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Te Felicito - Gerardo Coronel.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Te Hubieras Ido Antes (Letra) - Pipe Bueno.mp3": {
+    "file": "assets/Te Hubieras Ido Antes (Letra) - Pipe Bueno-C9YrjW2K.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Te Hubieras Ido Antes (Letra) - Pipe Bueno.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Te Hubieras Ido Antes- Julion Alvarez.mp3": {
+    "file": "assets/Te Hubieras Ido Antes- Julion Alvarez-C-VgLRxi.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Te Hubieras Ido Antes- Julion Alvarez.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Te Parece Poco- Pipe Bueno.mp3": {
+    "file": "assets/Te Parece Poco- Pipe Bueno-BoFo1fpS.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Te Parece Poco- Pipe Bueno.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/Tú - Carin Leon.mp3": {
+    "file": "assets/Tú - Carin Leon-BaID2V2S.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/Tú - Carin Leon.mp3"
+  },
+  "public/audio/bingo/bgm/popular y regional/YA ME CANSE - ALZATE - (VIDEO OFICIAL).mp3": {
+    "file": "assets/YA ME CANSE - ALZATE - (VIDEO OFICIAL)-dIN7jytX.mp3",
+    "src": "public/audio/bingo/bgm/popular y regional/YA ME CANSE - ALZATE - (VIDEO OFICIAL).mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/A rodar mi vida.mp3": {
+    "file": "assets/A rodar mi vida-CElrkwsN.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/A rodar mi vida.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Andrés Calamaro - Flaca.mp3": {
+    "file": "assets/Andrés Calamaro - Flaca-BS1zGj8j.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Andrés Calamaro - Flaca.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Escudo Y Espada.mp3": {
+    "file": "assets/Escudo Y Espada-CFGeH34L.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Escudo Y Espada.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Fito Paez -  Mariposa tecknicolor.mp3": {
+    "file": "assets/Fito Paez -  Mariposa tecknicolor-Cy8Fi4hi.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Fito Paez -  Mariposa tecknicolor.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/La pachanga.mp3": {
+    "file": "assets/La pachanga-CXjbUedr.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/La pachanga.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Lobo-hombre en París.mp3": {
+    "file": "assets/Lobo-hombre en París-Di9U9Ufc.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Lobo-hombre en París.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Los Enanitos Verdes - Eterna Soledad.mp3": {
+    "file": "assets/Los Enanitos Verdes - Eterna Soledad-BafGfwtU.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Los Enanitos Verdes - Eterna Soledad.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Los Fabulosos Cadillacs - Mal Bicho.mp3": {
+    "file": "assets/Los Fabulosos Cadillacs - Mal Bicho-qx4aIZMn.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Los Fabulosos Cadillacs - Mal Bicho.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Los Prisioneros - El Baile De Los Que Sobran.mp3": {
+    "file": "assets/Los Prisioneros - El Baile De Los Que Sobran-CZrVVV4b.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Los Prisioneros - El Baile De Los Que Sobran.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Mil Horas.mp3": {
+    "file": "assets/Mil Horas-B8VQ8na0.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Mil Horas.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Oye Mi Amor.mp3": {
+    "file": "assets/Oye Mi Amor-DjlusnDQ.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Oye Mi Amor.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Pericos - Me Late.mp3": {
+    "file": "assets/Pericos - Me Late-2ibN-GQ6.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Pericos - Me Late.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Persiana Americana.mp3": {
+    "file": "assets/Persiana Americana-C2FtrG40.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Persiana Americana.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Rata Blanca - La Leyenda Del Hada Y El Mago.mp3": {
+    "file": "assets/Rata Blanca - La Leyenda Del Hada Y El Mago-IPANiaDh.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Rata Blanca - La Leyenda Del Hada Y El Mago.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Rata Blanca - Mujer Amante.mp3": {
+    "file": "assets/Rata Blanca - Mujer Amante-BeE2JfkJ.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Rata Blanca - Mujer Amante.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Tren Al Sur.mp3": {
+    "file": "assets/Tren Al Sur-ClNS33N_.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Tren Al Sur.mp3"
+  },
+  "public/audio/bingo/bgm/rock en español/Vestido De Cristal, Kraken.mp3": {
+    "file": "assets/Vestido De Cristal_ Kraken-B9CYqKl3.mp3",
+    "src": "public/audio/bingo/bgm/rock en español/Vestido De Cristal, Kraken.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/ANDY MONTAÑEZ - CASI TE ENVIDIO.mp3": {
+    "file": "assets/ANDY MONTAÑEZ - CASI TE ENVIDIO-DyWG_blK.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/ANDY MONTAÑEZ - CASI TE ENVIDIO.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Aquél Viejo Motel.mp3": {
+    "file": "assets/Aquél Viejo Motel-CkKc92gI.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Aquél Viejo Motel.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Calibre 50 - Si Te Pudiera Mentir (LETRA).mp3": {
+    "file": "assets/Calibre 50 - Si Te Pudiera Mentir (LETRA)-eIbEKv-t.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Calibre 50 - Si Te Pudiera Mentir (LETRA).mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Cinco Noches.mp3": {
+    "file": "assets/Cinco Noches-Dx80GILw.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Cinco Noches.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Eddie Santiago - Cada Vez Otra Vez.mp3": {
+    "file": "assets/Eddie Santiago - Cada Vez Otra Vez-C_NA_STq.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Eddie Santiago - Cada Vez Otra Vez.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Eddie Santiago - Qué Locura Enamorarme De Ti.mp3": {
+    "file": "assets/Eddie Santiago - Qué Locura Enamorarme De Ti-Bfgzqlnb.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Eddie Santiago - Qué Locura Enamorarme De Ti.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Galy Galiano - La Cita.mp3": {
+    "file": "assets/Galy Galiano - La Cita-eQhQwX-g.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Galy Galiano - La Cita.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Lloraras.mp3": {
+    "file": "assets/Lloraras-BvAcNumA.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Lloraras.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Manos De Tijera - Yiyo Sarante.mp3": {
+    "file": "assets/Manos De Tijera - Yiyo Sarante-vuFQ2iLl.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Manos De Tijera - Yiyo Sarante.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Marc Anthony - Flor Pálida.mp3": {
+    "file": "assets/Marc Anthony - Flor Pálida-DXu2QGhv.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Marc Anthony - Flor Pálida.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Quiero Morir En Tu Piel.mp3": {
+    "file": "assets/Quiero Morir En Tu Piel-B6zHtmUn.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Quiero Morir En Tu Piel.mp3"
+  },
+  "public/audio/bingo/bgm/salsa romantica/Si no la tengo - Diablos Locos.mp3": {
+    "file": "assets/Si no la tengo - Diablos Locos-IN2k_Myg.mp3",
+    "src": "public/audio/bingo/bgm/salsa romantica/Si no la tengo - Diablos Locos.mp3"
+  },
+  "public/audio/bingo/bgm/tropical/Amparito.mp3": {
+    "file": "assets/Amparito-CJIGWaqz.mp3",
+    "src": "public/audio/bingo/bgm/tropical/Amparito.mp3"
+  },
+  "public/audio/bingo/bgm/tropical/Así Te Quiero Yo.mp3": {
+    "file": "assets/Así Te Quiero Yo-iL3qeEZp.mp3",
+    "src": "public/audio/bingo/bgm/tropical/Así Te Quiero Yo.mp3"
+  },
+  "public/audio/bingo/bgm/tropical/Buscándote.mp3": {
+    "file": "assets/Buscándote-9rrXU_Bg.mp3",
+    "src": "public/audio/bingo/bgm/tropical/Buscándote.mp3"
+  },
+  "public/audio/bingo/bgm/tropical/Canto de La Montaña (Audio Oficial).mp3": {
+    "file": "assets/Canto de La Montaña (Audio Oficial)-DCsd2AOE.mp3",
+    "src": "public/audio/bingo/bgm/tropical/Canto de La Montaña (Audio Oficial).mp3"
+  },
+  "public/audio/bingo/bgm/tropical/Colegiala.mp3": {
+    "file": "assets/Colegiala-BXSMfa4O.mp3",
+    "src": "public/audio/bingo/bgm/tropical/Colegiala.mp3"
+  },
+  "public/audio/bingo/bgm/tropical/El Son Del Tren.mp3": {
+    "file": "assets/El Son Del Tren-Ay783cDV.mp3",
+    "src": "public/audio/bingo/bgm/tropical/El Son Del Tren.mp3"
+  },
+  "public/audio/bingo/bgm/tropical/LA PERRA DE PARRA - Anan.mp3": {
+    "file": "assets/LA PERRA DE PARRA - Anan-CpAXRCfz.mp3",
+    "src": "public/audio/bingo/bgm/tropical/LA PERRA DE PARRA - Anan.mp3"
+  },
+  "public/audio/bingo/bgm/tropical/La Casa De Fernando.mp3": {
+    "file": "assets/La Casa De Fernando-KisBZmrx.mp3",
+    "src": "public/audio/bingo/bgm/tropical/La Casa De Fernando.mp3"
+  },
+  "public/audio/bingo/bgm/tropical/La Saporrita - Luis Felipe González.mp3": {
+    "file": "assets/La Saporrita - Luis Felipe González-B220J6i7.mp3",
+    "src": "public/audio/bingo/bgm/tropical/La Saporrita - Luis Felipe González.mp3"
+  },
+  "public/audio/bingo/bgm/tropical/Los Hispanos - Cariñito.mp3": {
+    "file": "assets/Los Hispanos - Cariñito-kGZfnjtj.mp3",
+    "src": "public/audio/bingo/bgm/tropical/Los Hispanos - Cariñito.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Amarte Más No Pude - Diomedes Díaz.mp3": {
+    "file": "assets/Amarte Más No Pude - Diomedes Díaz-BJb1OdnH.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Amarte Más No Pude - Diomedes Díaz.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/El Látigo.mp3": {
+    "file": "assets/El Látigo-BtmjVaXV.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/El Látigo.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/El Mocoso, Silvio Brito - Video.mp3": {
+    "file": "assets/El Mocoso_ Silvio Brito - Video-Bf8zkBxv.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/El Mocoso, Silvio Brito - Video.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/El Terremoto.mp3": {
+    "file": "assets/El Terremoto-B0fXhBY4.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/El Terremoto.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/La Creciente.mp3": {
+    "file": "assets/La Creciente-BKeHblLa.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/La Creciente.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Lucero Espiritual.mp3": {
+    "file": "assets/Lucero Espiritual-CUxRgBGF.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Lucero Espiritual.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Mi Hermano Y Yo, Los Hermanos Zuleta.mp3": {
+    "file": "assets/Mi Hermano Y Yo_ Los Hermanos Zuleta-Dfp6e3p3.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Mi Hermano Y Yo, Los Hermanos Zuleta.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Muere Una Flor, Binomio De Oro.mp3": {
+    "file": "assets/Muere Una Flor_ Binomio De Oro-DVLhzAn0.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Muere Una Flor, Binomio De Oro.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Muere Una Flor.mp3": {
+    "file": "assets/Muere Una Flor-Cmc9PvS5.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Muere Una Flor.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/No Comprendi Tu Amor.mp3": {
+    "file": "assets/No Comprendi Tu Amor-BgaDkM-b.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/No Comprendi Tu Amor.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Parranda en el Cafetal.mp3": {
+    "file": "assets/Parranda en el Cafetal-DYezxb4i.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Parranda en el Cafetal.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Relicario De Besos.mp3": {
+    "file": "assets/Relicario De Besos-DsZwxy6v.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Relicario De Besos.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Señora.mp3": {
+    "file": "assets/Señora-C12xdpfx.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Señora.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Sin Medir Distancias, Diomedes Díaz.mp3": {
+    "file": "assets/Sin Medir Distancias_ Diomedes Díaz-DRKFe9aE.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Sin Medir Distancias, Diomedes Díaz.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato/Vendaval.mp3": {
+    "file": "assets/Vendaval-Bbo-mqIm.mp3",
+    "src": "public/audio/bingo/bgm/vallenato/Vendaval.mp3"
+  },
+  "resources/js/Pages/Admin/Legal/Index.vue": {
+    "file": "assets/Index-IAVXYGyB.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Admin/Legal/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js"
+    ]
+  },
+  "resources/js/Pages/Admin/Legal/View.vue": {
+    "file": "assets/View-3X2W5AI1.js",
+    "name": "View",
+    "src": "resources/js/Pages/Admin/Legal/View.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js"
+    ]
+  },
+  "resources/js/Pages/Admin/Roles/Index.vue": {
+    "file": "assets/Index-CAWKUGBC.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Admin/Roles/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js"
+    ]
+  },
+  "resources/js/Pages/Admin/Settings/Index.vue": {
+    "file": "assets/Index-Bv2qdbgs.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Admin/Settings/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js"
+    ]
+  },
+  "resources/js/Pages/Admin/Users/Index.vue": {
+    "file": "assets/Index-BijLj38U.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Admin/Users/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js"
+    ]
+  },
+  "resources/js/Pages/Auth/ConfirmPassword.vue": {
+    "file": "assets/ConfirmPassword-Crl_IPAt.js",
+    "name": "ConfirmPassword",
+    "src": "resources/js/Pages/Auth/ConfirmPassword.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_GuestLayout-D2t1oSsB.js",
+      "_InputError-DCCbEaVX.js",
+      "_TextInput-BnITK4o8.js",
+      "_PrimaryButton-_s9FX6X0.js"
+    ]
+  },
+  "resources/js/Pages/Auth/ForgotPassword.vue": {
+    "file": "assets/ForgotPassword-CT95FjAQ.js",
+    "name": "ForgotPassword",
+    "src": "resources/js/Pages/Auth/ForgotPassword.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_GuestLayout-D2t1oSsB.js",
+      "_InputError-DCCbEaVX.js",
+      "_TextInput-BnITK4o8.js",
+      "_PrimaryButton-_s9FX6X0.js"
+    ]
+  },
+  "resources/js/Pages/Auth/Login.vue": {
+    "file": "assets/Login-BxdBC8Qk.js",
+    "name": "Login",
+    "src": "resources/js/Pages/Auth/Login.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_GuestLayout-D2t1oSsB.js",
+      "_InputError-DCCbEaVX.js"
+    ]
+  },
+  "resources/js/Pages/Auth/Register.vue": {
+    "file": "assets/Register-DOtZhUgt.js",
+    "name": "Register",
+    "src": "resources/js/Pages/Auth/Register.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_GuestLayout-D2t1oSsB.js",
+      "_InputError-DCCbEaVX.js",
+      "_TextInput-BnITK4o8.js",
+      "_PrimaryButton-_s9FX6X0.js"
+    ]
+  },
+  "resources/js/Pages/Auth/ResetPassword.vue": {
+    "file": "assets/ResetPassword-B9RycvxC.js",
+    "name": "ResetPassword",
+    "src": "resources/js/Pages/Auth/ResetPassword.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_GuestLayout-D2t1oSsB.js",
+      "_InputError-DCCbEaVX.js",
+      "_TextInput-BnITK4o8.js",
+      "_PrimaryButton-_s9FX6X0.js"
+    ]
+  },
+  "resources/js/Pages/Auth/VerifyEmail.vue": {
+    "file": "assets/VerifyEmail-Blg1PUlf.js",
+    "name": "VerifyEmail",
+    "src": "resources/js/Pages/Auth/VerifyEmail.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_GuestLayout-D2t1oSsB.js",
+      "_PrimaryButton-_s9FX6X0.js"
+    ]
+  },
+  "resources/js/Pages/Bingo/CroupierPanel.vue": {
+    "file": "assets/CroupierPanel-DuNP971i.js",
+    "name": "CroupierPanel",
+    "src": "resources/js/Pages/Bingo/CroupierPanel.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_useBingoAudio-DJwvGqSx.js",
+      "_sweetalert2.all-WlyD84bl.js"
+    ]
+  },
+  "resources/js/Pages/Bingo/LiveRoomPlay.vue": {
+    "file": "assets/LiveRoomPlay-D8bErDDI.js",
+    "name": "LiveRoomPlay",
+    "src": "resources/js/Pages/Bingo/LiveRoomPlay.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_useBingoAudio-DJwvGqSx.js",
+      "_sweetalert2.all-WlyD84bl.js"
+    ]
+  },
+  "resources/js/Pages/Bingo/PublicRoomEntry.vue": {
+    "file": "assets/PublicRoomEntry-DEsqivx5.js",
+    "name": "PublicRoomEntry",
+    "src": "resources/js/Pages/Bingo/PublicRoomEntry.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_sweetalert2.all-WlyD84bl.js",
+      "__plugin-vue_export-helper-BDNMzG2s.js"
+    ],
+    "css": [
+      "assets/PublicRoomEntry-mtj_j3sk.css"
+    ]
+  },
+  "resources/js/Pages/Dashboard.vue": {
+    "file": "assets/Dashboard-CMftouk_.js",
+    "name": "Dashboard",
+    "src": "resources/js/Pages/Dashboard.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js",
+      "_BingoConfiguratorModal-DdL7uo6k.js"
+    ]
+  },
+  "resources/js/Pages/Pqr/Index.vue": {
+    "file": "assets/Index-CA-xyJF6.js",
+    "name": "Index",
+    "src": "resources/js/Pages/Pqr/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js"
+    ]
+  },
+  "resources/js/Pages/Profile/Edit.vue": {
+    "file": "assets/Edit-wmA2sNuS.js",
+    "name": "Edit",
+    "src": "resources/js/Pages/Profile/Edit.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js",
+      "resources/js/Pages/Profile/Partials/DeleteUserForm.vue",
+      "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue",
+      "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue"
+    ]
+  },
+  "resources/js/Pages/Profile/Partials/DeleteUserForm.vue": {
+    "file": "assets/DeleteUserForm-CZk_CwYZ.js",
+    "name": "DeleteUserForm",
+    "src": "resources/js/Pages/Profile/Partials/DeleteUserForm.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "__plugin-vue_export-helper-BDNMzG2s.js",
+      "_InputError-DCCbEaVX.js",
+      "_TextInput-BnITK4o8.js"
+    ]
+  },
+  "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue": {
+    "file": "assets/UpdatePasswordForm-D5VYPjFB.js",
+    "name": "UpdatePasswordForm",
+    "src": "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_InputError-DCCbEaVX.js",
+      "_TextInput-BnITK4o8.js",
+      "_PrimaryButton-_s9FX6X0.js"
+    ]
+  },
+  "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue": {
+    "file": "assets/UpdateProfileInformationForm-CV-gCY_C.js",
+    "name": "UpdateProfileInformationForm",
+    "src": "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_InputError-DCCbEaVX.js",
+      "_TextInput-BnITK4o8.js",
+      "_PrimaryButton-_s9FX6X0.js"
+    ]
+  },
+  "resources/js/Pages/SuperAdmin/BingoRooms/CollectionPanel.vue": {
+    "file": "assets/CollectionPanel-BxdmoPMX.js",
+    "name": "CollectionPanel",
+    "src": "resources/js/Pages/SuperAdmin/BingoRooms/CollectionPanel.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js",
+      "_sweetalert2.all-WlyD84bl.js"
+    ]
+  },
+  "resources/js/Pages/SuperAdmin/BingoRooms/Create.vue": {
+    "file": "assets/Create-v6sM6CBV.js",
+    "name": "Create",
+    "src": "resources/js/Pages/SuperAdmin/BingoRooms/Create.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js",
+      "_sweetalert2.all-WlyD84bl.js"
+    ]
+  },
+  "resources/js/Pages/SuperAdmin/BingoRooms/Index.vue": {
+    "file": "assets/Index-BhJBHsoA.js",
+    "name": "Index",
+    "src": "resources/js/Pages/SuperAdmin/BingoRooms/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js",
+      "_sweetalert2.all-WlyD84bl.js"
+    ]
+  },
+  "resources/js/Pages/SuperAdmin/BingoRooms/LobbyAds.vue": {
+    "file": "assets/LobbyAds-Dww0DcKe.js",
+    "name": "LobbyAds",
+    "src": "resources/js/Pages/SuperAdmin/BingoRooms/LobbyAds.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_AuthenticatedLayout-CT05fuEG.js",
+      "_sweetalert2.all-WlyD84bl.js"
+    ]
+  },
+  "resources/js/Pages/Welcome.vue": {
+    "file": "assets/Welcome-BQCfF26y.js",
+    "name": "Welcome",
+    "src": "resources/js/Pages/Welcome.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "resources/js/app.js",
+      "_BingoConfiguratorModal-DdL7uo6k.js"
+    ]
+  },
+  "resources/js/app.js": {
+    "file": "assets/app-if9eg-cG.js",
+    "name": "app",
+    "src": "resources/js/app.js",
+    "isEntry": true,
+    "dynamicImports": [
+      "resources/js/Pages/Admin/Legal/Index.vue",
+      "resources/js/Pages/Admin/Legal/View.vue",
+      "resources/js/Pages/Admin/Roles/Index.vue",
+      "resources/js/Pages/Admin/Settings/Index.vue",
+      "resources/js/Pages/Admin/Users/Index.vue",
+      "resources/js/Pages/Auth/ConfirmPassword.vue",
+      "resources/js/Pages/Auth/ForgotPassword.vue",
+      "resources/js/Pages/Auth/Login.vue",
+      "resources/js/Pages/Auth/Register.vue",
+      "resources/js/Pages/Auth/ResetPassword.vue",
+      "resources/js/Pages/Auth/VerifyEmail.vue",
+      "resources/js/Pages/Bingo/CroupierPanel.vue",
+      "resources/js/Pages/Bingo/LiveRoomPlay.vue",
+      "resources/js/Pages/Bingo/PublicRoomEntry.vue",
+      "resources/js/Pages/Dashboard.vue",
+      "resources/js/Pages/Pqr/Index.vue",
+      "resources/js/Pages/Profile/Edit.vue",
+      "resources/js/Pages/Profile/Partials/DeleteUserForm.vue",
+      "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue",
+      "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue",
+      "resources/js/Pages/SuperAdmin/BingoRooms/CollectionPanel.vue",
+      "resources/js/Pages/SuperAdmin/BingoRooms/Create.vue",
+      "resources/js/Pages/SuperAdmin/BingoRooms/Index.vue",
+      "resources/js/Pages/SuperAdmin/BingoRooms/LobbyAds.vue",
+      "resources/js/Pages/Welcome.vue"
+    ],
+    "css": [
+      "assets/app-CJDLF2hR.css"
+    ]
+  }
+}
