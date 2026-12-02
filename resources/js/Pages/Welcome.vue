@@ -30,6 +30,22 @@ const mostrarConfigurador = ref(false);
 const mostrarModalSala = ref(false);
 const codigoSala = ref('');
 
+// Desbloqueo temprano del motor de audio aprovechando el clic real del usuario
+const unlockBrowserAudio = () => {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+            const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') {
+                ctx.resume().catch(() => {});
+            }
+        }
+        sessionStorage.setItem('balotix_audio_unlocked', '1');
+    } catch (e) {
+        // Ignorar si el navegador restringe AudioContext
+    }
+};
+
 // 1. Estado para Vista Previa Interactiva de Figuras (Matriz 5x5: fila 0..4, col 0..4)
 const figurasDemo = [
     {
@@ -117,6 +133,7 @@ const formatoCOP = (valor) => {
 
 const entrarASala = () => {
     if (!codigoSala.value.trim()) return;
+    unlockBrowserAudio();
     router.visit(`/sala/${codigoSala.value.trim().toUpperCase()}`);
 };
 
@@ -169,19 +186,18 @@ const seleccionarPlanDirecto = (tipo) => {
         <!-- Navbar -->
         <header class="sticky top-0 z-40 border-b border-slate-800/70 bg-[#070B14]/80 backdrop-blur-md">
             <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
-            <!-- Reemplaza el <Link> dentro de <header> en Welcome.vue -->
-            <Link href="/" class="flex items-center gap-2">
-                <div class="h-9 w-24 sm:w-28 overflow-hidden rounded-lg">
-                    <img
-                        src="/Imagenes/logoBalotix.png"
-                        alt="Balotix 2.0"
-                        class="h-full w-full object-cover object-center"
-                    />
-                </div>
-                <span class="rounded-md bg-blue-500/15 px-2 py-0.5 text-[8px] font-semibold text-blue-300 border border-blue-500/30">
-                    2.0
-                </span>
-            </Link>
+                <Link href="/" class="flex items-center gap-2">
+                    <div class="h-9 w-24 sm:w-28 overflow-hidden rounded-lg">
+                        <img
+                            src="/Imagenes/logoBalotix.png"
+                            alt="Balotix 2.0"
+                            class="h-full w-full object-cover object-center"
+                        />
+                    </div>
+                    <span class="rounded-md bg-blue-500/15 px-2 py-0.5 text-[8px] font-semibold text-blue-300 border border-blue-500/30">
+                        2.0
+                    </span>
+                </Link>
 
                 <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-slate-200">
                     <a href="#como-funciona" class="hover:text-white transition">Cómo funciona</a>

@@ -34,11 +34,35 @@ const props = defineProps({
 const page = usePage();
 const patternsCatalog = computed(() => page.props.bingoPatternsCatalog || {});
 
+// Desbloqueo global de audio para sesión SPA (videos del lobby + música y narrador en mesa)
+const isAudioSessionUnlocked = () => {
+    try {
+        return typeof window !== 'undefined' && sessionStorage.getItem('balotix_audio_unlocked') === '1';
+    } catch (e) {
+        return false;
+    }
+};
+
+const unlockBrowserAudio = () => {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+            const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') {
+                ctx.resume().catch(() => { });
+            }
+        }
+        sessionStorage.setItem('balotix_audio_unlocked', '1');
+    } catch (e) {
+        // Ignorar si el navegador restringe AudioContext
+    }
+};
+
 // 1. REPRODUCTOR DE COMERCIALES EN VIDEO (BUCLE CONTINUO + TELEMETRÍA)
 const videoPlayerRef = ref(null);
 const currentAdIndex = ref(0);
 const videoProgress = ref(0);
-const isMuted = ref(true);
+const isMuted = ref(!isAudioSessionUnlocked());
 const cardsSectionRef = ref(null);
 
 const activeAds = computed(() => {
@@ -61,18 +85,41 @@ const activeAds = computed(() => {
 
 const currentAd = computed(() => activeAds.value[currentAdIndex.value] || null);
 
+const attemptPlayLobbyVideo = () => {
+    const el = videoPlayerRef.value;
+    if (!el) return;
+
+    el.muted = isMuted.value;
+    const playPromise = el.play();
+    if (playPromise !== undefined) {
+        playPromise.catch(() => {
+            // Si entró directo por enlace y el navegador bloquea autoplay con sonido,
+            // arrancamos en silencio para no congelar el video y activamos audio al primer toque
+            isMuted.value = true;
+            el.muted = true;
+            el.play().catch(() => { });
+        });
+    }
+};
+
 const playNextAd = () => {
     if (activeAds.value.length === 0) return;
     videoProgress.value = 0;
 
     if (activeAds.value.length === 1 && videoPlayerRef.value) {
         videoPlayerRef.value.currentTime = 0;
-        videoPlayerRef.value.play().catch(() => { });
+        attemptPlayLobbyVideo();
         return;
     }
 
     currentAdIndex.value = (currentAdIndex.value + 1) % activeAds.value.length;
 };
+
+watch(currentAdIndex, () => {
+    setTimeout(() => {
+        attemptPlayLobbyVideo();
+    }, 40);
+});
 
 const handleTimeUpdate = () => {
     const el = videoPlayerRef.value;
@@ -81,9 +128,13 @@ const handleTimeUpdate = () => {
 };
 
 const toggleMute = () => {
+    unlockBrowserAudio();
     isMuted.value = !isMuted.value;
     if (videoPlayerRef.value) {
         videoPlayerRef.value.muted = isMuted.value;
+        if (!isMuted.value && videoPlayerRef.value.paused) {
+            videoPlayerRef.value.play().catch(() => { });
+        }
     }
 };
 
@@ -286,7 +337,18 @@ const castPatternVote = async (patternKey) => {
     }
 };
 
+const handleFirstUserGesture = () => {
+    unlockBrowserAudio();
+    if (isMuted.value && videoPlayerRef.value) {
+        isMuted.value = false;
+        videoPlayerRef.value.muted = false;
+    }
+};
+
 onMounted(() => {
+    attemptPlayLobbyVideo();
+    window.addEventListener('pointerdown', handleFirstUserGesture, { once: true });
+
     clockTimer = setInterval(() => {
         nowTimestamp.value = Date.now();
         if (countdown.value.expired && !countdownTriggered.value && props.room.auto_start_on_countdown) {
@@ -317,6 +379,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+    window.removeEventListener('pointerdown', handleFirstUserGesture);
     clearInterval(clockTimer);
     if (window.Echo) {
         window.Echo.leave(`bingo.room.${props.room.code}`);
@@ -324,6 +387,7 @@ onUnmounted(() => {
 });
 
 const scrollToCards = (tab = null) => {
+    unlockBrowserAudio();
     if (tab) activeTab.value = tab;
     if (cardsSectionRef.value) {
         cardsSectionRef.value.scrollIntoView({ behavior: 'smooth' });
@@ -380,6 +444,7 @@ watch(
 );
 
 const searchPlayer = () => {
+    unlockBrowserAudio();
     const clean = phoneInput.value.replace(/\D+/g, '');
     if (!clean) {
         Swal.fire('Ingresa tu celular', 'Escribe el número de WhatsApp con el que registraste tus cartones.', 'info');
@@ -408,6 +473,7 @@ const reserveForm = useForm({
 });
 
 const submitReservation = () => {
+    unlockBrowserAudio();
     if (reserveForm.seller_code && typeof window !== 'undefined') {
         const cleanRef = reserveForm.seller_code.trim().toUpperCase();
         reserveForm.seller_code = cleanRef;
@@ -564,21 +630,21 @@ const tickerItems = computed(() => {
                         <div
                             class="flex items-baseline gap-1 bg-[#111827] border border-slate-800 rounded-lg px-2 py-1">
                             <span class="text-sm sm:text-base font-mono font-black text-white">{{ countdown.days
-                                }}</span>
+                            }}</span>
                             <span class="text-[9px] uppercase text-slate-400">d</span>
                         </div>
                         <span class="text-slate-600 font-bold">:</span>
                         <div
                             class="flex items-baseline gap-1 bg-[#111827] border border-slate-800 rounded-lg px-2 py-1">
                             <span class="text-sm sm:text-base font-mono font-black text-white">{{ countdown.hours
-                                }}</span>
+                            }}</span>
                             <span class="text-[9px] uppercase text-slate-400">h</span>
                         </div>
                         <span class="text-slate-600 font-bold">:</span>
                         <div
                             class="flex items-baseline gap-1 bg-[#111827] border border-slate-800 rounded-lg px-2 py-1">
                             <span class="text-sm sm:text-base font-mono font-black text-amber-400">{{ countdown.minutes
-                                }}</span>
+                            }}</span>
                             <span class="text-[9px] uppercase text-slate-400">m</span>
                         </div>
                         <span class="text-slate-600 font-bold">:</span>
@@ -755,7 +821,7 @@ const tickerItems = computed(() => {
                                         cartón(es)</p>
                                     <p class="text-[11px] text-slate-400">Valor total: {{
                                         formatCOP(playerSummary.total_amount)
-                                        }}</p>
+                                    }}</p>
                                 </div>
 
                                 <div>
@@ -783,7 +849,7 @@ const tickerItems = computed(() => {
 
                             <!-- Botón de ingreso controlado por el temporizador (se habilita 5 min antes) -->
                             <div v-if="playerSummary.overall_status === 'approved'">
-                                <a v-if="canEnterTable"
+                                <a v-if="canEnterTable" @click="unlockBrowserAudio"
                                     :href="route('bingo.live-play', { code: room.code, phone: playerSummary.player_phone })"
                                     class="block w-full text-center py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-xl transition">
                                     🎮 ENTRAR A LA MESA DE JUEGO EN VIVO
