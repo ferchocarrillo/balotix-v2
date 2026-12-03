@@ -14,6 +14,39 @@ use Inertia\Inertia;
 
 class BingoLiveController extends Controller
 {
+    private function touchPlayerPresence(int $roomId, string $phone, ?string $playerName = null): array
+    {
+        $presenceKey = "bingo_room_online_{$roomId}";
+        $now = now()->timestamp;
+        $entries = Cache::get($presenceKey, []);
+        if (! is_array($entries)) {
+            $entries = [];
+        }
+
+        // Purgar jugadores cuyo heartbeat tenga más de 35 segundos sin actividad
+        $entries = array_filter($entries, fn($item) => ($now - (int) ($item['last_seen'] ?? 0)) <= 35);
+
+        if ($phone !== '') {
+            $existingName = $entries[$phone]['player_name'] ?? null;
+            $resolvedName = ($playerName && $playerName !== 'Jugador') ? $playerName : ($existingName ?: 'Jugador');
+
+            $entries[$phone] = [
+                'player_phone' => $phone,
+                'player_name' => $resolvedName,
+                'last_seen' => $now,
+            ];
+        }
+
+        Cache::put($presenceKey, $entries, now()->addMinutes(10));
+
+        return array_values($entries);
+    }
+
+    private function getOnlinePlayers(int $roomId): array
+    {
+        return $this->touchPlayerPresence($roomId, '', null);
+    }
+
     public function play(Request $request, string $code)
     {
         $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
@@ -54,6 +87,8 @@ class BingoLiveController extends Controller
                     $playerName = $orders->first()->player_name ?? 'Jugador';
                     $cards = $orders->flatMap->cards->values()->all();
                 }
+
+                $this->touchPlayerPresence($room->id, $phone, $playerName);
             }
         }
 
@@ -77,6 +112,7 @@ class BingoLiveController extends Controller
                 'drawn_balls' => $room->drawn_balls ?? [],
                 'winner_summary' => $room->winner_summary,
                 'rounds_history' => $room->rounds_history ?? [],
+                'bgm_enabled' => (bool) ($room->bgm_enabled ?? true),
             ],
             'playerPhone' => $phone,
             'playerName' => $playerName,
@@ -91,24 +127,28 @@ class BingoLiveController extends Controller
         $phone = preg_replace('/\D+/', '', (string) $request->input('player_phone', ''));
         $tabToken = trim((string) $request->input('tab_token', ''));
 
-        if (empty($phone) || empty($tabToken)) {
+        if ($phone === '') {
             return response()->json(['valid' => true]);
         }
 
-        $lockKey = "bingo_player_session_{$room->id}_{$phone}";
-        $activeSession = Cache::get($lockKey);
+        if ($tabToken !== '') {
+            $lockKey = "bingo_player_session_{$room->id}_{$phone}";
+            $activeSession = Cache::get($lockKey);
 
-        if ($activeSession && ($activeSession['token'] ?? '') !== $tabToken) {
-            return response()->json([
-                'valid' => false,
-                'message' => 'Este número fue abierto en otra pestaña o dispositivo.',
-            ], 409);
+            if ($activeSession && ($activeSession['token'] ?? '') !== $tabToken) {
+                return response()->json([
+                    'valid' => false,
+                    'message' => 'Este número fue abierto en otra pestaña o dispositivo.',
+                ], 409);
+            }
+
+            Cache::put($lockKey, [
+                'token' => $tabToken,
+                'updated_at' => now()->timestamp,
+            ], now()->addSeconds(25));
         }
 
-        Cache::put($lockKey, [
-            'token' => $tabToken,
-            'updated_at' => now()->timestamp,
-        ], now()->addSeconds(25));
+        $this->touchPlayerPresence($room->id, $phone);
 
         return response()->json(['valid' => true]);
     }
@@ -122,6 +162,7 @@ class BingoLiveController extends Controller
 
         $approvedOrdersCount = $approvedOrders->count();
         $approvedCardsCount = (int) $approvedOrders->sum('cards_quantity');
+        $onlinePlayers = $this->getOnlinePlayers($bingoRoom->id);
 
         $history = collect($bingoRoom->rounds_history ?? [])->map(function ($item) {
             $item['paid'] = (bool) ($item['paid'] ?? (($item['payment_status'] ?? 'pending') === 'paid'));
@@ -135,6 +176,8 @@ class BingoLiveController extends Controller
             'stats' => [
                 'approved_orders' => $approvedOrdersCount,
                 'approved_cards' => $approvedCardsCount,
+                'connected_players' => count($onlinePlayers),
+                'connected_list' => $onlinePlayers,
             ],
             'auditStats' => $this->buildAuditStats($bingoRoom, $approvedOrders),
             'pollData' => self::getRoomPollData($bingoRoom),
@@ -456,9 +499,33 @@ class BingoLiveController extends Controller
     {
         $drawn = $bingoRoom->drawn_balls ?? [];
         $activePattern = $bingoRoom->winning_patterns[0] ?? 'full_house';
+        $patternName = $this->getPatternDefinition($activePattern)['name'] ?? $activePattern;
+        $roundNumber = (int) ($bingoRoom->current_round ?? 1);
+
         $bingoRoom->update(['status' => 'live']);
 
-        broadcast(new BingoBallDrawn($bingoRoom->code, end($drawn) ?: '', $drawn, 'live', $activePattern));
+        $cueId = (string) round(microtime(true) * 1000);
+        $phrase = [
+            'file' => 'inicio_01.mp3',
+            'text' => "¡Inicia la ronda {$roundNumber}! Jugamos con la figura: {$patternName}.",
+        ];
+
+        Cache::put("bingo_audio_cue_{$bingoRoom->id}", [
+            'id' => $cueId,
+            'fx' => 'ding.mp3',
+            'phrase' => $phrase,
+        ], now()->addSeconds(25));
+
+        broadcast(new BingoBallDrawn(
+            $bingoRoom->code,
+            end($drawn) ?: '',
+            $drawn,
+            'live',
+            $activePattern,
+            'ding.mp3',
+            $phrase,
+            $cueId
+        ));
 
         return redirect()->back();
     }
@@ -956,6 +1023,7 @@ class BingoLiveController extends Controller
     {
         $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
         $patterns = $room->winning_patterns ?? ['full_house'];
+        $onlinePlayers = $this->getOnlinePlayers($room->id);
 
         return response()->json([
             'status' => $room->status,
@@ -966,6 +1034,8 @@ class BingoLiveController extends Controller
             'bgm_enabled' => (bool) ($room->bgm_enabled ?? true),
             'bgm_genre' => Cache::get("bingo_bgm_genre_{$room->id}", 'mix'),
             'audio_cue' => Cache::get("bingo_audio_cue_{$room->id}"),
+            'connected_players' => count($onlinePlayers),
+            'connected_list' => $onlinePlayers,
         ]);
     }
 
@@ -974,7 +1044,7 @@ class BingoLiveController extends Controller
         $validated = $request->validate([
             'fx' => ['nullable', 'string', 'max:100'],
             'phrase' => ['nullable', 'array'],
-            'phrase.file' => ['required_with:phrase', 'string', 'max:120'],
+            'phrase.file' => ['nullable', 'string', 'max:120'],
             'phrase.text' => ['nullable', 'string', 'max:300'],
         ]);
 

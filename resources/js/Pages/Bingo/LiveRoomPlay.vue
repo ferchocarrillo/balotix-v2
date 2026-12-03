@@ -38,6 +38,10 @@ const activePattern = ref(props.room.active_pattern || initialPatterns[0] || 'fu
 const isDuplicateSession = ref(Boolean(props.sessionBlocked));
 const roomMusicEnabled = ref(props.room.bgm_enabled !== undefined ? Boolean(props.room.bgm_enabled) : true);
 
+// Notificación de inicio de partida en tiempo real
+const gameStartNotice = ref(null);
+let gameStartNoticeTimer = null;
+
 const activePatternDef = computed(() => {
     const rawKey = String(activePattern.value || 'full_house').trim();
     const normKey = rawKey.toLowerCase();
@@ -170,6 +174,41 @@ const {
     ballType: maxBalls,
     enableBgm: canPlayRoomMusic,
 });
+
+// Anuncio hablado del patrón activo de la ronda
+const speakPatternAnnouncement = (patternName) => {
+    if (voiceMuted.value || isDuplicateSession.value) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(
+            `¡Atención jugadores! Inicia la ronda ${currentRound.value}. Jugamos con la figura: ${patternName}.`
+        );
+        utter.lang = 'es-CO';
+        utter.rate = 1.02;
+        window.speechSynthesis.speak(utter);
+    } catch {
+        // Ignorar si el navegador restringe speechSynthesis
+    }
+};
+
+const triggerGameStartedAlert = (customPatternName = null) => {
+    const patternTitle = customPatternName || activePatternDef.value?.name || 'Figura Oficial';
+    gameStartNotice.value = {
+        round: currentRound.value,
+        patternName: patternTitle,
+    };
+
+    playFx('ding.mp3');
+    setTimeout(() => {
+        speakPatternAnnouncement(patternTitle);
+    }, 650);
+
+    if (gameStartNoticeTimer) clearTimeout(gameStartNoticeTimer);
+    gameStartNoticeTimer = setTimeout(() => {
+        gameStartNotice.value = null;
+    }, 9000);
+};
 
 watch(roomMusicEnabled, (enabled) => {
     if (!enabled && !bgmMuted.value) {
@@ -310,8 +349,11 @@ const startSyncLoop = (activePhone) => {
                         winnerSummary.value = data.winner_summary;
                     }
                     if (data.status && data.status !== roomStatus.value) {
+                        const prevStatus = roomStatus.value;
                         roomStatus.value = data.status;
-                        if (data.status === 'finished' && redirectCountdown.value === null) {
+                        if (data.status === 'live' && prevStatus !== 'live') {
+                            triggerGameStartedAlert();
+                        } else if (data.status === 'finished' && redirectCountdown.value === null) {
                             stopSyncLoop();
                             startAdZoneCountdown();
                         }
@@ -368,6 +410,33 @@ watch(
     { deep: true }
 );
 
+// Determina si una coordenada (rIdx, cIdx) pertenece al patrón activo para evitar confusiones visuales
+const isCellInActivePattern = (rIdx, cIdx) => {
+    if (maxBalls.value === 90) {
+        return true;
+    }
+
+    const def = activePatternDef.value || {};
+    const dynamic = String(def.dynamic || '').toLowerCase();
+    const rawKey = String(activePattern.value || '').toLowerCase();
+
+    // En líneas dinámicas (cualquier fila, columna o diagonal), todas las casillas participan como posibles líneas
+    if (dynamic === 'line' || dynamic === 'double_line' || rawKey.includes('double')) {
+        return true;
+    }
+
+    const mask = Array.isArray(def.mask) && def.mask.length === 25 ? def.mask : Array(25).fill(1);
+    const flatIdx = rIdx * 5 + cIdx;
+    return Boolean(mask[flatIdx]);
+};
+
+const isBallDrawnForCell = (cell) => {
+    if (cell === 'FREE') return true;
+    if (cell === null || cell === undefined || cell === '') return false;
+    const num = Number(cell);
+    return !Number.isNaN(num) && drawnSet.value.has(num);
+};
+
 const isBallMatchingUnmarked = (cardId, cell) => {
     if (cell === 'FREE' || cell === null || cell === undefined || cell === '') return false;
     const num = Number(cell);
@@ -396,6 +465,31 @@ const toggleCell = (cardId, cell) => {
         ...manualMarks.value,
         [key]: true,
     };
+};
+
+// Desplazamiento suave al tocar un mini-cartón fijo inferior
+const scrollToCard = (cardId) => {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById(`player-card-${cardId}`);
+    if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+};
+
+// Conteo de coincidencias pendientes por tocar en cada cartón (para resaltar la miniatura)
+const getUnmarkedMatchesCount = (card) => {
+    if (!Array.isArray(card.grid)) return 0;
+    let count = 0;
+    for (let rIdx = 0; rIdx < card.grid.length; rIdx++) {
+        const row = card.grid[rIdx] || [];
+        for (let cIdx = 0; cIdx < row.length; cIdx++) {
+            const cell = row[cIdx];
+            if (isBallMatchingUnmarked(card.id, cell) && isCellInActivePattern(rIdx, cIdx)) {
+                count++;
+            }
+        }
+    }
+    return count;
 };
 
 const resolve90BallMode = () => {
@@ -628,28 +722,32 @@ const handleBallDrawnEvent = (e) => {
 
     const ballVal = e.ball !== undefined && e.ball !== null && e.ball !== '' ? Number(e.ball) : null;
 
-    applyIncomingBalls(rawDrawn, ballVal, {
-        announce: true,
-        fx: e.fx || null,
-        phrase: e.phrase || null,
-    });
+    const nextPattern = e.activePattern ?? e.active_pattern;
+    if (nextPattern) activePattern.value = nextPattern;
 
     if (e.status) {
+        const prevStatus = roomStatus.value;
         roomStatus.value = e.status;
         if (e.status === 'live') {
             cancelAdZoneCountdown();
+            if (prevStatus !== 'live') {
+                triggerGameStartedAlert();
+            }
         } else if (e.status === 'finished' && redirectCountdown.value === null) {
             stopSyncLoop();
             startAdZoneCountdown();
         }
     }
 
+    applyIncomingBalls(rawDrawn, ballVal, {
+        announce: true,
+        fx: e.fx || null,
+        phrase: e.phrase || null,
+    });
+
     if (e.bgm_enabled !== undefined || e.bgmEnabled !== undefined) {
         roomMusicEnabled.value = Boolean(e.bgm_enabled ?? e.bgmEnabled);
     }
-
-    const nextPattern = e.activePattern ?? e.active_pattern;
-    if (nextPattern) activePattern.value = nextPattern;
 };
 
 onMounted(() => {
@@ -679,6 +777,17 @@ onMounted(() => {
             .listen('.ball.drawn', handleBallDrawnEvent)
             .listen('.room.updated', (e) => {
                 if (isDuplicateSession.value) return;
+                const nextPattern = e.activePattern ?? e.active_pattern;
+                if (nextPattern && nextPattern !== activePattern.value) {
+                    activePattern.value = nextPattern;
+                }
+                if (e.status && e.status !== roomStatus.value) {
+                    const prevStatus = roomStatus.value;
+                    roomStatus.value = e.status;
+                    if (e.status === 'live' && prevStatus !== 'live') {
+                        triggerGameStartedAlert();
+                    }
+                }
                 if (e.bgm_enabled !== undefined || e.bgmEnabled !== undefined) {
                     roomMusicEnabled.value = Boolean(e.bgm_enabled ?? e.bgmEnabled);
                 }
@@ -706,6 +815,7 @@ onMounted(() => {
 onUnmounted(() => {
     stopSyncLoop();
     cancelAdZoneCountdown();
+    if (gameStartNoticeTimer) clearTimeout(gameStartNoticeTimer);
     stopAllAudio();
     if (window.Echo) {
         window.Echo.leave(`bingo.room.${props.room.code}`);
@@ -717,14 +827,16 @@ onUnmounted(() => {
 
     <Head :title="`Jugando en Vivo - ${room.name}`" />
 
-    <div class="relative min-h-[100dvh] text-slate-100 flex flex-col justify-between pb-24">
+    <div class="relative min-h-[100dvh] text-slate-100 flex flex-col justify-between pb-44 sm:pb-40">
         <BingoVideoBackground src="/video/balotix_bg.mp4"
             :overlay-class="roomStatus === 'finished' ? 'bg-[#070B14]/45' : 'bg-[#070B14]/75 backdrop-blur-[1px]'" />
 
+        <!-- ENCABEZADO REORGANIZADO EN 2 FILAS PARA MAYOR COMODIDAD TÁCTIL -->
         <header
-            class="sticky top-0 z-30 bg-[#0B0F19]/85 backdrop-blur-md border-b border-white/25 shadow-[0_0_20px_rgba(255,255,255,0.10)] px-3 py-2">
-            <div class="max-w-3xl lg:max-w-7xl mx-auto flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 min-w-0">
+            class="sticky top-0 z-30 bg-[#0B0F19]/90 backdrop-blur-md border-b border-white/25 shadow-[0_0_20px_rgba(255,255,255,0.10)]">
+            <!-- FILA 1: BALOTA ACTUAL + FIGURA ACTIVA + HISTORIAL RECIENTE -->
+            <div class="max-w-3xl lg:max-w-7xl mx-auto px-3 py-2 flex items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2.5 min-w-0 flex-1">
                     <div
                         class="w-11 h-11 rounded-full bg-gradient-to-br from-amber-300 to-rose-600 p-0.5 shrink-0 shadow-lg">
                         <div class="w-full h-full rounded-full bg-[#090D16] flex flex-col items-center justify-center">
@@ -740,13 +852,14 @@ onUnmounted(() => {
 
                     <BingoPatternMiniCard v-if="maxBalls === 75" :mask="activePatternDef.mask" size="sm" />
 
-                    <div class="min-w-0">
-                        <div class="flex items-center gap-1">
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
                             <span
-                                class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[9px] font-black shrink-0">
+                                class="px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-300 text-[10px] font-black shrink-0 border border-indigo-400/30">
                                 R{{ currentRound }}/{{ maxRounds }}
                             </span>
-                            <p class="text-[10px] font-bold uppercase tracking-wider text-amber-400 truncate">
+                            <p
+                                class="text-[11px] sm:text-xs font-black uppercase tracking-wider text-amber-400 truncate">
                                 {{ activePatternDef.name }}
                             </p>
                         </div>
@@ -759,54 +872,78 @@ onUnmounted(() => {
                     </div>
                 </div>
 
-                <div v-if="!isDuplicateSession" class="flex items-center gap-1.5 shrink-0">
-                    <!-- Grupo 1: Narrador (Género + Silenciar Voz) -->
-                    <div
-                        class="flex items-center gap-0.5 bg-slate-900/90 border border-white/20 rounded-xl p-0.5 text-[10px]">
+                <!-- Botón Tablero General en Fila 1 -->
+                <button v-if="!isDuplicateSession" type="button" @click="showMasterBoard = !showMasterBoard" :class="[
+                    'px-2.5 py-2 rounded-xl text-[11px] font-black border transition shrink-0',
+                    showMasterBoard ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]' : 'bg-slate-900/90 border-white/20 text-slate-200'
+                ]">
+                    📋 Tablero
+                </button>
+            </div>
+
+            <!-- FILA 2: BARRA INDEPENDIENTE DE AUDIO Y VOCES (BOTONES AMPLIOS Y CÓMODOS) -->
+            <div v-if="!isDuplicateSession" class="border-t border-white/10 bg-[#080C15]/90 px-3 py-1.5">
+                <div class="max-w-3xl lg:max-w-7xl mx-auto flex items-center justify-between gap-2">
+                    <!-- Selector de Voz + Silenciar Narrador -->
+                    <div class="flex items-center gap-1 bg-slate-900/95 border border-white/15 rounded-xl p-1 text-xs">
                         <button type="button" @click="voiceGender = 'female'" title="Voz femenina"
-                            :class="['px-1.5 py-1 rounded-lg font-bold transition', voiceGender === 'female' ? 'bg-pink-600 text-white' : 'text-slate-400 hover:text-white']">
-                            👩
+                            :class="['px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1', voiceGender === 'female' ? 'bg-pink-600 text-white shadow' : 'text-slate-400 hover:text-white']">
+                            <span>👩</span>
+                            <span class="text-[10px] hidden xs:inline">Femenina</span>
                         </button>
                         <button type="button" @click="voiceGender = 'male'" title="Voz masculina"
-                            :class="['px-1.5 py-1 rounded-lg font-bold transition', voiceGender === 'male' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white']">
-                            👨
+                            :class="['px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1', voiceGender === 'male' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white']">
+                            <span>👨</span>
+                            <span class="text-[10px] hidden xs:inline">Masculina</span>
                         </button>
                         <button type="button" @click="toggleMute"
                             :title="voiceMuted ? 'Activar voz del narrador' : 'Silenciar voz del narrador'" :class="[
-                                'px-2 py-1 rounded-lg font-black transition flex items-center gap-1',
+                                'px-2.5 py-1 rounded-lg font-black text-[11px] transition flex items-center gap-1',
                                 voiceMuted
-                                    ? 'bg-rose-500/20 text-rose-300 line-through opacity-80'
-                                    : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                    : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30'
                             ]">
                             <span>{{ voiceMuted ? '🔇' : '🎙️' }}</span>
-                            <span class="hidden sm:inline">Voz</span>
+                            <span>{{ voiceMuted ? 'Voz Off' : 'Voz On' }}</span>
                         </button>
                     </div>
 
-                    <!-- Grupo 2: Música de Fondo -->
+                    <!-- Control Independiente de Música de Fondo -->
                     <button v-if="roomMusicEnabled" type="button" @click="toggleBgmMute"
                         :title="bgmMuted ? 'Activar música de fondo' : 'Silenciar música de fondo'" :class="[
-                            'px-2 py-1.5 rounded-xl border text-[10px] font-black transition flex items-center gap-1',
+                            'px-3 py-1.5 rounded-xl border text-[11px] font-black transition flex items-center gap-1.5',
                             bgmMuted
-                                ? 'bg-slate-900/90 border-white/20 text-slate-400 line-through opacity-75'
-                                : 'bg-indigo-600/35 border-indigo-300/70 text-indigo-200 shadow-[0_0_12px_rgba(129,140,248,0.35)]'
+                                ? 'bg-slate-900/95 border-white/15 text-slate-400'
+                                : 'bg-indigo-600/35 border-indigo-400/70 text-indigo-100 shadow-[0_0_12px_rgba(129,140,248,0.35)]'
                         ]">
                         <span>{{ bgmMuted ? '🔇' : '🎵' }}</span>
-                        <span class="hidden sm:inline">Música</span>
-                    </button>
-
-                    <!-- Grupo 3: Tablero General -->
-                    <button type="button" @click="showMasterBoard = !showMasterBoard" :class="[
-                        'px-2 py-1.5 rounded-xl text-[10px] font-black border transition',
-                        showMasterBoard ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]' : 'bg-slate-900/90 border-white/20 text-slate-300'
-                    ]">
-                        📋 Tablero
+                        <span>{{ bgmMuted ? 'Música Off' : 'Música On' }}</span>
                     </button>
                 </div>
             </div>
         </header>
 
         <main class="relative z-10 max-w-3xl lg:max-w-7xl w-full mx-auto px-3 sm:px-6 py-3 space-y-3 flex-1">
+            <!-- NOTIFICACIÓN EN VIVO DE INICIO DE PARTIDA -->
+            <div v-if="gameStartNotice && !isDuplicateSession"
+                class="rounded-2xl border-2 border-emerald-400 bg-gradient-to-r from-emerald-950/95 via-teal-900/95 to-emerald-950/95 backdrop-blur-md px-4 py-3 flex items-center justify-between gap-3 shadow-[0_0_25px_rgba(16,185,129,0.45)] animate-pulse">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="text-2xl shrink-0">🚀</span>
+                    <div class="min-w-0">
+                        <p class="text-xs font-black uppercase tracking-wider text-emerald-300">
+                            ¡LA PARTIDA HA INICIADO! — Ronda {{ gameStartNotice.round }}
+                        </p>
+                        <p class="text-xs sm:text-sm font-bold text-white truncate">
+                            Figura en juego: <span class="text-amber-300">{{ gameStartNotice.patternName }}</span>
+                        </p>
+                    </div>
+                </div>
+                <button type="button" @click="gameStartNotice = null"
+                    class="px-2.5 py-1 rounded-lg bg-black/40 text-xs font-bold text-emerald-200 hover:text-white shrink-0">
+                    ✕
+                </button>
+            </div>
+
             <!-- Bloqueo por Sesión Duplicada -->
             <div v-if="isDuplicateSession"
                 class="rounded-2xl border-2 border-amber-300/80 bg-[#0B0F19]/90 backdrop-blur-md p-6 text-center space-y-4 ring-1 ring-white/80 shadow-[0_0_28px_rgba(255,255,255,0.16)] my-6 max-w-3xl mx-auto">
@@ -846,7 +983,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                                }}s</strong>.
+                            }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"
@@ -891,6 +1028,21 @@ onUnmounted(() => {
                         class="flex items-center justify-between text-[11px] px-3 py-1.5 rounded-xl border border-white/25 bg-[#0B0F19]/80 backdrop-blur-md shadow-[0_0_16px_rgba(255,255,255,0.08)] text-slate-300">
                         <span>Jugador: <strong class="text-white">{{ playerName || 'Participante' }}</strong></span>
                         <span class="font-mono text-slate-200">{{ playerPhone }}</span>
+                    </div>
+
+                    <!-- LEYENDA RÁPIDA DE COLORES DEL PATRÓN -->
+                    <div v-if="cards && cards.length > 0 && maxBalls === 75"
+                        class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#0B0F19]/80 border border-white/15 text-[10px]">
+                        <div class="flex items-center gap-1.5">
+                            <span
+                                class="w-2.5 h-2.5 rounded-sm bg-emerald-500 border border-amber-300 inline-block"></span>
+                            <span class="text-emerald-300 font-bold">En patrón activo</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <span
+                                class="w-2.5 h-2.5 rounded-sm bg-sky-950 border border-sky-600/60 inline-block"></span>
+                            <span class="text-slate-400">Balota fuera de figura</span>
+                        </div>
                     </div>
 
                     <!-- TABLERO GENERAL COMPACTO -->
@@ -957,16 +1109,16 @@ onUnmounted(() => {
                     </div>
 
                     <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
-                        <div v-for="card in cards" :key="card.id" :class="[
-                            'rounded-2xl border-2 p-2.5 transition backdrop-blur-md',
+                        <div v-for="card in cards" :key="card.id" :id="`player-card-${card.id}`" :class="[
+                            'rounded-2xl border-2 p-2.5 transition backdrop-blur-md scroll-mt-32',
                             checkCardComplete(card)
-                                ? 'border-violet-300 bg-violet-950/50 ring-2 ring-violet-400/70 shadow-[0_0_30px_rgba(167,139,250,0.45)]'
+                                ? 'border-emerald-300 bg-emerald-950/45 ring-2 ring-emerald-400/70 shadow-[0_0_30px_rgba(16,185,129,0.45)]'
                                 : 'border-white/35 bg-[#0B0F19]/85 ring-1 ring-white/80 shadow-[0_0_24px_rgba(255,255,255,0.16)] hover:border-white/85'
                         ]">
                             <div
                                 class="flex items-center justify-between gap-1.5 text-[11px] font-mono font-black pb-1.5 mb-1.5 border-b border-white/15">
                                 <span class="text-amber-400 truncate">{{ card.serial }}</span>
-                                <span v-if="checkCardComplete(card)" class="text-violet-300 animate-pulse text-[10px]">
+                                <span v-if="checkCardComplete(card)" class="text-emerald-300 animate-pulse text-[10px]">
                                     ✅ ¡LISTO!
                                 </span>
                                 <span v-else
@@ -987,10 +1139,16 @@ onUnmounted(() => {
                                             cell === 'FREE'
                                                 ? 'bg-gradient-to-br from-blue-600 via-indigo-600 to-sky-500 border border-sky-300/60 text-white shadow-inner cursor-default'
                                                 : isUserMarked(card.id, cell)
-                                                    ? 'bg-violet-600 text-white border border-violet-300 shadow-[0_0_16px_rgba(167,139,250,0.85)] scale-95 cursor-default'
+                                                    ? isCellInActivePattern(rIdx, cIdx)
+                                                        ? 'bg-emerald-500 text-slate-950 border-2 border-amber-300 shadow-[0_0_16px_rgba(16,185,129,0.85)] scale-95 cursor-default'
+                                                        : 'bg-slate-800/90 text-slate-400 border border-slate-600/60 scale-95 cursor-default'
                                                     : isBallMatchingUnmarked(card.id, cell)
-                                                        ? 'bg-white/25 text-white border-2 border-white shadow-[0_0_16px_rgba(255,255,255,0.95)] animate-pulse cursor-pointer'
-                                                        : 'bg-slate-900/90 text-white border border-white/15 cursor-default'
+                                                        ? isCellInActivePattern(rIdx, cIdx)
+                                                            ? 'bg-amber-400/30 text-white border-2 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.95)] animate-pulse cursor-pointer'
+                                                            : 'bg-sky-950/70 text-sky-300/80 border border-sky-600/50 cursor-pointer'
+                                                        : isCellInActivePattern(rIdx, cIdx)
+                                                            ? 'bg-slate-900/95 text-white border border-amber-400/25 cursor-default'
+                                                            : 'bg-slate-950/80 text-slate-500 border border-white/10 cursor-default'
                                         ]">
                                         <img v-if="cell === 'FREE'" src="/Imagenes/logoBalotix.png" alt="Balotix"
                                             class="w-full h-full object-contain pointer-events-none" />
@@ -1009,9 +1167,9 @@ onUnmounted(() => {
                                             !cell
                                                 ? 'bg-slate-950/40 cursor-default'
                                                 : isUserMarked(card.id, cell)
-                                                    ? 'bg-violet-600 text-white border border-violet-300 shadow-[0_0_14px_rgba(167,139,250,0.85)] cursor-default'
+                                                    ? 'bg-emerald-500 text-slate-950 border border-amber-300 shadow-[0_0_14px_rgba(16,185,129,0.85)] cursor-default'
                                                     : isBallMatchingUnmarked(card.id, cell)
-                                                        ? 'bg-white/25 text-white border-2 border-white shadow-[0_0_14px_rgba(255,255,255,0.95)] animate-pulse cursor-pointer'
+                                                        ? 'bg-amber-400/30 text-white border-2 border-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.95)] animate-pulse cursor-pointer'
                                                         : 'bg-slate-900/90 text-white border border-white/15 cursor-default'
                                         ]">
                                         {{ cell || '' }}
@@ -1024,14 +1182,79 @@ onUnmounted(() => {
             </template>
         </main>
 
+        <!-- BARRA INFERIOR FIJA: RADAR DE MINI-CARTONES + BOTÓN ¡CANTAR BINGO! -->
         <footer v-if="!isDuplicateSession"
-            class="fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/90 backdrop-blur-md border-t border-white/25 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-3">
-            <div class="max-w-3xl mx-auto">
+            class="fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-white/25 shadow-[0_-4px_24px_rgba(0,0,0,0.65)] px-2.5 py-2 space-y-2">
+            <div class="max-w-3xl mx-auto space-y-2">
+                <!-- MINI-CARTONES FIJOS (RADAR EN TIEMPO REAL) -->
+                <div v-if="cards && cards.length > 0 && roomStatus !== 'finished'" class="grid gap-1.5"
+                    :style="{ gridTemplateColumns: `repeat(${Math.min(cards.length, 4)}, minmax(0, 1fr))` }">
+                    <button v-for="(card, idx) in cards" :key="`mini-${card.id}`" type="button"
+                        @click="scrollToCard(card.id)" :class="[
+                            'rounded-xl border p-1.5 transition flex flex-col items-center gap-1 bg-[#0E1525]/95 active:scale-95',
+                            checkCardComplete(card)
+                                ? 'border-emerald-400 bg-emerald-950/60 shadow-[0_0_14px_rgba(16,185,129,0.5)]'
+                                : getUnmarkedMatchesCount(card) > 0
+                                    ? 'border-amber-400 ring-1 ring-amber-300/60 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
+                                    : 'border-white/20 hover:border-white/50'
+                        ]">
+                        <div class="w-full flex items-center justify-between text-[9px] font-mono font-black px-0.5">
+                            <span class="text-slate-200 truncate">C{{ idx + 1 }}</span>
+                            <span v-if="getUnmarkedMatchesCount(card) > 0"
+                                class="px-1 rounded bg-amber-400 text-slate-950 font-black animate-bounce">
+                                +{{ getUnmarkedMatchesCount(card) }}
+                            </span>
+                            <span v-else class="text-amber-300">
+                                -{{ getRemainingCellsCount(card) }}
+                            </span>
+                        </div>
+
+                        <!-- Mini rejilla 5x5 (Bingo 75) -->
+                        <div v-if="maxBalls === 75" class="w-full max-w-[68px] grid grid-cols-5 gap-[2px]">
+                            <template v-for="(row, rIdx) in card.grid" :key="`m75-r-${rIdx}`">
+                                <span v-for="(cell, cIdx) in row" :key="`m75-c-${cIdx}`" :class="[
+                                    'aspect-square rounded-[2px] block transition-colors',
+                                    cell === 'FREE'
+                                        ? 'bg-blue-500'
+                                        : isUserMarked(card.id, cell)
+                                            ? isCellInActivePattern(rIdx, cIdx)
+                                                ? 'bg-emerald-400'
+                                                : 'bg-slate-500'
+                                            : isBallDrawnForCell(cell)
+                                                ? isCellInActivePattern(rIdx, cIdx)
+                                                    ? 'bg-amber-300 animate-pulse'
+                                                    : 'bg-sky-700/70'
+                                                : isCellInActivePattern(rIdx, cIdx)
+                                                    ? 'bg-slate-700/90'
+                                                    : 'bg-slate-900'
+                                ]" />
+                            </template>
+                        </div>
+
+                        <!-- Mini rejilla 3x9 (Bingo 90) -->
+                        <div v-else class="w-full max-w-[84px] grid grid-cols-9 gap-[1.5px]">
+                            <template v-for="(row, rIdx) in card.grid" :key="`m90-r-${rIdx}`">
+                                <span v-for="(cell, cIdx) in row" :key="`m90-c-${cIdx}`" :class="[
+                                    'h-1.5 rounded-[1px] block transition-colors',
+                                    !cell
+                                        ? 'bg-transparent'
+                                        : isUserMarked(card.id, cell)
+                                            ? 'bg-emerald-400'
+                                            : isBallDrawnForCell(cell)
+                                                ? 'bg-amber-300 animate-pulse'
+                                                : 'bg-slate-700'
+                                ]" />
+                            </template>
+                        </div>
+                    </button>
+                </div>
+
+                <!-- BOTÓN PRINCIPAL DE CANTO DE BINGO -->
                 <button type="button" @click="claimBingoNow"
                     :disabled="!winningCard || claiming || roomStatus === 'finished'" :class="[
-                        'w-full py-3.5 px-6 rounded-2xl font-black text-base tracking-wide transition shadow-2xl',
+                        'w-full py-3 px-6 rounded-2xl font-black text-sm sm:text-base tracking-wide transition shadow-2xl',
                         winningCard && roomStatus !== 'finished'
-                            ? 'bg-gradient-to-r from-violet-400 via-fuchsia-400 to-amber-300 text-slate-950 animate-bounce cursor-pointer'
+                            ? 'bg-gradient-to-r from-emerald-400 via-teal-300 to-amber-300 text-slate-950 animate-bounce cursor-pointer'
                             : 'bg-slate-800/90 text-slate-500 border border-white/15 cursor-not-allowed'
                     ]">
                     {{

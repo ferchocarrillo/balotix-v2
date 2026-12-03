@@ -46,10 +46,15 @@ const maxRounds = computed(() => Number(props.room.max_rounds_allowed || 1));
 const pendingRounds = computed(() => Math.max(0, maxRounds.value - currentRound.value));
 const isPrivateRoom = computed(() => props.room.billing_type !== 'internal' || Number(props.room.prize_amount || 0) > 0);
 
-const activePattern = ref((props.room.winning_patterns && props.room.winning_patterns[0]) || 'full_house');
+const activePattern = ref(props.room.active_pattern || (props.room.winning_patterns && props.room.winning_patterns[0]) || 'full_house');
 const patternFilter = ref('');
 const livePoll = ref({ ...props.pollData });
 const drawing = ref(false);
+
+// Contador de jugadores conectados en vivo
+const connectedPlayersCount = ref(Number(props.stats?.connected_players ?? props.stats?.online_players ?? 0));
+const connectedPlayersList = ref(Array.isArray(props.stats?.connected_list) ? props.stats.connected_list : []);
+let presenceTimer = null;
 
 const drawMode = ref(props.room.draw_mode || 'manual');
 const autoSeconds = ref(Number(props.room.auto_draw_seconds || 5));
@@ -232,6 +237,31 @@ const broadcastAudioCue = async ({ fx = null, phrase = null } = {}) => {
     }
 };
 
+// Locución del patrón activo en consola y envío a sala
+const announceActivePattern = (patternKey = activePattern.value, { broadcast = true } = {}) => {
+    const patternName = patternsCatalog.value[patternKey]?.name || patternKey;
+    const phraseObj = {
+        file: '',
+        text: `Ronda ${currentRound.value}. Jugamos con la figura: ${patternName}.`,
+    };
+
+    if (!voiceMuted.value && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(phraseObj.text);
+            utter.lang = 'es-CO';
+            utter.rate = 1.02;
+            window.speechSynthesis.speak(utter);
+        } catch {
+            // Ignorar si speechSynthesis no está disponible
+        }
+    }
+
+    if (broadcast) {
+        broadcastAudioCue({ fx: 'ding.mp3', phrase: phraseObj });
+    }
+};
+
 const triggerManualPhrase = (category) => {
     const chosen = pickPhraseFromPool(PHRASE_POOLS[category]);
     if (chosen) {
@@ -258,6 +288,7 @@ const changePattern = async (patternKey) => {
     activePattern.value = patternKey;
     try {
         await axios.post(route('bingo-rooms.set-pattern', props.room.id), { pattern: patternKey });
+        announceActivePattern(patternKey, { broadcast: true });
     } catch {
         Swal.fire('Error', 'No se pudo sincronizar el patrón con la sala.', 'error');
     }
@@ -268,6 +299,15 @@ const startLiveRoom = () => {
         preserveScroll: true,
         onSuccess: () => {
             roomStatus.value = 'live';
+            announceActivePattern(activePattern.value, { broadcast: true });
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'success',
+                title: '¡Sala abierta en vivo! Notificación enviada a los jugadores.',
+                showConfirmButton: false,
+                timer: 3000,
+            });
             if (drawMode.value === 'auto') {
                 startAutoLoop();
             }
@@ -347,6 +387,7 @@ const startNextRound = async () => {
         winnerSummary.value = null;
         lastPhraseBallIndex.value = -99;
         resetRoundAudio();
+        announceActivePattern(activePattern.value, { broadcast: true });
 
         Swal.fire({
             toast: true,
@@ -393,7 +434,6 @@ const toggleWinnerPaid = async (roundNumber) => {
     const targetItem = roundsHistory.value.find((r) => Number(r.round) === Number(roundNumber));
     const currentlyPaid = Boolean(targetItem?.paid);
 
-    // Caso 1: Ya está pagado -> confirmar antes de revertir a pendiente
     if (currentlyPaid) {
         const confirmUndo = await Swal.fire({
             title: '¿Revertir pago de premio?',
@@ -421,7 +461,6 @@ const toggleWinnerPaid = async (roundNumber) => {
         return;
     }
 
-    // Caso 2: Bingo privado -> exigir soporte de pago antes de marcar pagado
     if (isPrivateRoom.value) {
         const { value: formValues } = await Swal.fire({
             title: `Soporte de Pago (Ronda R${roundNumber})`,
@@ -493,7 +532,6 @@ const toggleWinnerPaid = async (roundNumber) => {
         return;
     }
 
-    // Caso 3: Bingo interno / de la casa -> cambio directo
     try {
         const { data } = await axios.post(route('bingo-rooms.winners.mark-paid', {
             bingoRoom: props.room.id,
@@ -505,6 +543,47 @@ const toggleWinnerPaid = async (roundNumber) => {
     }
 };
 
+// Consulta ligera cada 12s del estado de la sala y jugadores conectados en tiempo real
+const refreshRoomPresence = async () => {
+    if (!route().has('bingo.state')) return;
+    try {
+        const { data } = await axios.get(route('bingo.state', props.room.code));
+        if (data) {
+            if (data.connected_players !== undefined) {
+                connectedPlayersCount.value = Number(data.connected_players);
+            } else if (data.online_players !== undefined) {
+                connectedPlayersCount.value = Number(data.online_players);
+            }
+            if (Array.isArray(data.connected_list)) {
+                connectedPlayersList.value = data.connected_list;
+            }
+        }
+    } catch {
+        // Ignorar fallo temporal de red
+    }
+};
+
+const showConnectedPlayersModal = () => {
+    if (!connectedPlayersList.value.length) {
+        Swal.fire(
+            'Jugadores Conectados en Vivo',
+            `Actualmente hay ${connectedPlayersCount.value} jugador(es) activo(s) en la sala de juego.`,
+            'info'
+        );
+        return;
+    }
+
+    const itemsHtml = connectedPlayersList.value
+        .map((p) => `<li class="py-1 border-b border-slate-200 flex justify-between"><span>${p.player_name || 'Jugador'}</span><span class="font-mono text-xs">${p.player_phone || ''}</span></li>`)
+        .join('');
+
+    Swal.fire({
+        title: `🟢 Conectados en Vivo (${connectedPlayersCount.value})`,
+        html: `<ul class="text-left text-sm max-h-60 overflow-y-auto">${itemsHtml}</ul>`,
+        confirmButtonText: 'Cerrar',
+    });
+};
+
 onMounted(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.getVoices();
@@ -514,14 +593,19 @@ onMounted(() => {
         toggleBgmMute();
     }
 
+    refreshRoomPresence();
+    presenceTimer = setInterval(refreshRoomPresence, 12000);
+
     if (window.Echo) {
         window.Echo.channel(`bingo.room.${props.room.code}`)
             .listen('.ball.drawn', (e) => {
                 if (e.drawnBalls) drawnBalls.value = e.drawnBalls;
                 if (e.status) roomStatus.value = e.status;
                 if (e.activePattern) activePattern.value = e.activePattern;
+                if (e.connectedPlayers !== undefined) connectedPlayersCount.value = Number(e.connectedPlayers);
             })
             .listen('.room.updated', (e) => {
+                if (e.connectedPlayers !== undefined) connectedPlayersCount.value = Number(e.connectedPlayers);
                 if (e.bgm_enabled !== undefined || e.bgmEnabled !== undefined) {
                     const nextVal = Boolean(e.bgm_enabled ?? e.bgmEnabled);
                     roomMusicEnabled.value = nextVal;
@@ -558,6 +642,7 @@ onMounted(() => {
 
 onUnmounted(() => {
     stopAutoLoop();
+    if (presenceTimer) clearInterval(presenceTimer);
     stopAllAudio();
     if (window.Echo) {
         window.Echo.leave(`bingo.room.${props.room.code}`);
@@ -585,7 +670,7 @@ const handleGenreChange = async (newGenre) => {
     <div class="relative min-h-screen text-slate-100 p-4 sm:p-6">
         <BingoVideoBackground src="/video/balotix_bg.mp4" overlay-class="bg-[#070B14]/80 backdrop-blur-[1px]" />
         <div class="relative z-10 max-w-7xl mx-auto space-y-6">
-            <!-- Encabezado de Sala e Indicador de Rondas -->
+            <!-- Encabezado de Sala e Indicador de Rondas + Conectados en Vivo -->
             <div
                 class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 sm:p-5">
                 <div>
@@ -607,11 +692,21 @@ const handleGenreChange = async (newGenre) => {
                             RONDA {{ currentRound }} DE {{ maxRounds }} ({{ pendingRounds }} pendiente{{ pendingRounds
                                 === 1 ? '' : 's' }})
                         </span>
+
+                        <!-- INDICADOR DE USUARIOS CONECTADOS EN VIVO -->
+                        <button type="button" @click="showConnectedPlayersModal"
+                            title="Ver usuarios conectados en la sala"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 transition">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                            <span>{{ connectedPlayersCount }} conectado{{ connectedPlayersCount === 1 ? '' : 's'
+                                }}</span>
+                        </button>
                     </div>
                     <h1 class="text-xl font-black text-white mt-1">{{ room.name }}</h1>
                     <p class="text-xs text-slate-300">
                         Cartones aprobados en juego: <strong class="text-emerald-400">{{ stats.approved_cards
-                            }}</strong> ({{ stats.approved_orders }} órdenes) • Balotas cantadas: <strong
+                        }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
+                            class="text-emerald-300">{{ connectedPlayersCount }}</strong> • Balotas cantadas: <strong
                             class="text-amber-300">{{ drawnBalls.length }} / {{ maxBalls }}</strong>
                     </p>
                 </div>
@@ -857,11 +952,18 @@ const handleGenreChange = async (newGenre) => {
                 <div class="lg:col-span-5 space-y-5">
                     <div
                         class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 space-y-3">
-                        <div class="flex items-center justify-between">
+                        <div class="flex items-center justify-between gap-2">
                             <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
                                 1. Patrón Activo (Ronda {{ currentRound }})
                             </h3>
-                            <span class="text-[11px] text-slate-300">{{ roomPatternsList.length }} figuras</span>
+                            <div class="flex items-center gap-2">
+                                <button type="button" @click="announceActivePattern(activePattern, { broadcast: true })"
+                                    title="Repetir por voz la figura actual a toda la sala"
+                                    class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[10px] font-black text-amber-300 transition">
+                                    📢 Anunciar Figura
+                                </button>
+                                <span class="text-[11px] text-slate-300">{{ roomPatternsList.length }}</span>
+                            </div>
                         </div>
 
                         <div v-if="leadingPollPattern"
