@@ -1,6 +1,6 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { ref, computed, watch, onMounted } from 'vue';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import BingoRoundPatternSelector from '@/Components/BingoRoundPatternSelector.vue';
 import QrcodeVue from 'qrcode.vue';
@@ -54,13 +54,20 @@ const defaultFlyerConfig = () => ({
     },
 });
 
+const page = usePage();
 const activeConfigTab = ref('general');
 const activeFlyerTab = ref('style');
 const flyerRef = ref(null);
 const isGeneratingAi = ref(false);
 const isDownloading = ref(false);
 const selectedRoomForFlyer = ref(null);
+const createdRoom = ref(null);
 const bgImagePreviewUrl = ref(null);
+
+const activeRoom = computed(
+    () => createdRoom.value || selectedRoomForFlyer.value || props.initialRoom || null
+);
+const canGenerateWhatsappAi = computed(() => Boolean(activeRoom.value?.code));
 
 const safePricingRule = computed(() => ({
     price_per_room: Number(props.pricingRule?.price_per_room ?? 20000),
@@ -96,6 +103,47 @@ const form = useForm({
     flyer_config: defaultFlyerConfig(),
 });
 
+const hydrateFromRoom = (room) => {
+    if (!room) return;
+    createdRoom.value = room;
+    selectedRoomForFlyer.value = room;
+    if (room.name && !form.name) form.name = room.name;
+    if (room.scheduled_at !== undefined && room.scheduled_at !== null) {
+        form.scheduled_at = String(room.scheduled_at).slice(0, 16);
+    }
+    if (room.prize_amount !== undefined && room.prize_amount !== null) {
+        form.prize_amount = Number(room.prize_amount);
+    }
+    if (room.prize_description) form.prize_description = room.prize_description;
+    if (room.card_price !== undefined && room.card_price !== null) {
+        form.card_price = Number(room.card_price);
+    }
+    if (room.promo_pack_text) form.promo_pack_text = room.promo_pack_text;
+    if (room.flyer_headline) form.flyer_headline = room.flyer_headline;
+    if (room.flyer_whatsapp_copy) form.flyer_whatsapp_copy = room.flyer_whatsapp_copy;
+    form.flyer_theme = room.flyer_theme || 'gold_red';
+    const defaults = defaultFlyerConfig();
+    form.flyer_config = {
+        ...defaults,
+        ...(room.flyer_config || {}),
+        custom_note: {
+            ...defaults.custom_note,
+            ...(room.flyer_config?.custom_note || {}),
+        },
+    };
+    activeConfigTab.value = 'flyer';
+};
+
+watch(
+    () => page.props.createdRoom || page.props.room || null,
+    (room) => {
+        if (room && room.code) {
+            hydrateFromRoom(room);
+        }
+    },
+    { immediate: false }
+);
+
 onMounted(() => {
     if (!document.getElementById('balotix-flyer-fonts')) {
         const link = document.createElement('link');
@@ -105,19 +153,9 @@ onMounted(() => {
         document.head.appendChild(link);
     }
 
-    if (props.initialRoom) {
-        activeConfigTab.value = 'flyer';
-        selectedRoomForFlyer.value = props.initialRoom;
-        form.flyer_theme = props.initialRoom.flyer_theme || 'gold_red';
-        const defaults = defaultFlyerConfig();
-        form.flyer_config = {
-            ...defaults,
-            ...(props.initialRoom.flyer_config || {}),
-            custom_note: {
-                ...defaults.custom_note,
-                ...(props.initialRoom.flyer_config?.custom_note || {}),
-            },
-        };
+    const incomingRoom = props.initialRoom || page.props.createdRoom || page.props.room || null;
+    if (incomingRoom) {
+        hydrateFromRoom(incomingRoom);
     }
 });
 
@@ -224,7 +262,7 @@ const computedFlyerCanvasStyle = computed(() => {
 
     if (cfg.bg_mode === 'image') {
         const imgUrl = bgImagePreviewUrl.value
-            || (selectedRoomForFlyer.value?.flyer_bg_path ? `/storage/${selectedRoomForFlyer.value.flyer_bg_path}` : null);
+            || (activeRoom.value?.flyer_bg_path ? `/storage/${activeRoom.value.flyer_bg_path}` : null);
 
         if (imgUrl) {
             return `background-image: linear-gradient(rgba(0,0,0,${cfg.overlay_opacity}), rgba(0,0,0,${cfg.overlay_opacity})), url('${imgUrl}'); background-size: cover; background-position: center; border-color: ${cfg.color_accent}; ${fontStyle}`;
@@ -278,16 +316,18 @@ const formatDateShort = (dateStr) => {
 };
 
 const previewData = computed(() => {
-    if (selectedRoomForFlyer.value) {
-        const r = selectedRoomForFlyer.value;
+    const r = activeRoom.value;
+    if (r && r.code) {
         return {
-            headline: r.flyer_headline || r.name.toUpperCase(),
-            dateLabel: r.scheduled_at ? formatDateShort(r.scheduled_at) : 'FECHA POR CONFIRMAR',
-            prize: formatCOP(r.prize_amount || 0),
-            promo: r.promo_pack_text || `CARTÓN A ${formatCOP(r.card_price)}`,
+            headline: form.flyer_headline || r.flyer_headline || (r.name ? r.name.toUpperCase() : 'GRAN BINGO MILLONARIO'),
+            dateLabel: (form.scheduled_at || r.scheduled_at)
+                ? formatDateShort(form.scheduled_at || r.scheduled_at)
+                : 'FECHA POR CONFIRMAR',
+            prize: formatCOP((form.prize_amount ?? r.prize_amount) || 0),
+            promo: form.promo_pack_text || r.promo_pack_text || `CARTÓN A ${formatCOP(form.card_price ?? r.card_price)}`,
             code: r.code,
             joinUrl: r.public_join_url || `${window.location.origin}/sala/${r.code}`,
-            whatsappCopy: r.flyer_whatsapp_copy || '',
+            whatsappCopy: form.flyer_whatsapp_copy || r.flyer_whatsapp_copy || '',
         };
     }
 
@@ -296,8 +336,8 @@ const previewData = computed(() => {
         dateLabel: form.scheduled_at ? formatDateShort(form.scheduled_at) : '15 DE DICIEMBRE',
         prize: formatCOP(form.prize_amount || 0),
         promo: form.promo_pack_text || `CARTÓN A ${formatCOP(form.card_price)}`,
-        code: 'BLX-PREVIEW',
-        joinUrl: `${window.location.origin}/sala/BLX-PREVIEW`,
+        code: 'POR-CREAR',
+        joinUrl: `${window.location.origin}/sala/POR-CREAR`,
         whatsappCopy: form.flyer_whatsapp_copy,
     };
 });
@@ -313,31 +353,44 @@ const goNextTab = () => {
 };
 
 const generateWithAi = async () => {
-    if (!form.name) {
-        Swal.fire('Falta el nombre', 'Escribe primero el nombre del evento para que la IA redacte el flyer.', 'warning');
-        activeConfigTab.value = 'general';
+    const room = activeRoom.value;
+    if (!room?.code) {
+        Swal.fire(
+            'Crea la sala primero',
+            'Genera el mensaje de WhatsApp con IA después de crear la sala para incluir su código real.',
+            'info'
+        );
         return;
     }
 
     isGeneratingAi.value = true;
     try {
         const { data } = await axios.post(route('superadmin.bingo-rooms.generate-flyer'), {
-            name: form.name,
-            scheduled_at: form.scheduled_at,
-            prize_amount: form.prize_amount,
-            promo_pack_text: form.promo_pack_text,
-            code: selectedRoomForFlyer.value?.code || null,
+            room_id: room.id || null,
+            code: room.code,
+            join_url: room.public_join_url || `${window.location.origin}/sala/${room.code}`,
+            name: form.name || room.name,
+            scheduled_at: form.scheduled_at || room.scheduled_at,
+            prize_amount: form.prize_amount ?? room.prize_amount,
+            promo_pack_text: form.promo_pack_text || room.promo_pack_text,
         });
 
-        form.flyer_headline = data.headline;
-        form.flyer_whatsapp_copy = data.whatsapp_copy;
-        selectedRoomForFlyer.value = null;
+        if (data.headline) {
+            form.flyer_headline = data.headline;
+        }
+        form.flyer_whatsapp_copy = data.whatsapp_copy || '';
+        if (createdRoom.value) {
+            createdRoom.value = {
+                ...createdRoom.value,
+                flyer_whatsapp_copy: form.flyer_whatsapp_copy,
+            };
+        }
 
         Swal.fire({
             toast: true,
             position: 'top-end',
             icon: 'success',
-            title: 'Textos generados con IA',
+            title: `Mensaje generado para sala ${room.code}`,
             showConfirmButton: false,
             timer: 2500,
         });
@@ -365,18 +418,21 @@ const downloadFlyerPng = async () => {
 };
 
 const copyWhatsappText = () => {
-    if (!previewData.value.whatsappCopy) {
+    const textToCopy = form.flyer_whatsapp_copy || previewData.value.whatsappCopy;
+    if (!textToCopy) {
         Swal.fire({
             toast: true,
             position: 'top-end',
             icon: 'info',
-            title: 'Genera primero el texto con IA en la pestaña Premios',
+            title: canGenerateWhatsappAi.value
+                ? 'Usa "Generar WhatsApp con IA" para crear el mensaje'
+                : 'Primero crea la sala para habilitar el generador de WhatsApp con IA',
             showConfirmButton: false,
-            timer: 2500,
+            timer: 2800,
         });
         return;
     }
-    navigator.clipboard.writeText(previewData.value.whatsappCopy);
+    navigator.clipboard.writeText(textToCopy);
     Swal.fire({
         toast: true,
         position: 'top-end',
@@ -470,6 +526,17 @@ const submitRoom = () => {
     form.post(route('superadmin.bingo-rooms.store'), {
         preserveScroll: true,
         forceFormData: true,
+        onSuccess: (visitPage) => {
+            const room =
+                visitPage?.props?.createdRoom ||
+                visitPage?.props?.room ||
+                page.props?.createdRoom ||
+                page.props?.room ||
+                null;
+            if (room && room.code) {
+                hydrateFromRoom(room);
+            }
+        },
         onError: (errors) => {
             const errorKeys = Object.keys(errors || {});
             if (errorKeys.length > 0) {
@@ -533,7 +600,12 @@ const submitRoom = () => {
                         <div>
                             <h3 class="text-base font-bold text-white">Configurar Nueva Sala & Flyer</h3>
                             <p class="text-[11px] text-slate-400">
-                                {{ form.billing_type === 'internal' ? 'Autoconsumo ilimitado' : 'Orden comercial a la medida' }} • {{ form.ball_type }} balotas • {{ form.max_rounds_allowed }} ronda(s) • Voz: {{     form.announcer_voice === 'male' ? 'Hombre' : 'Mujer' }}
+                                {{ form.billing_type === 'internal' ? 'Autoconsumo ilimitado' : 'Orden comercial a la
+                                medida' }}
+                                • {{ form.ball_type }} balotas • {{ form.max_rounds_allowed }} ronda(s) • Voz: {{
+                                    form.announcer_voice === 'male' ? 'Hombre' : 'Mujer' }}
+                                <span v-if="activeRoom?.code" class="text-emerald-300 font-mono font-bold"> • Sala: {{
+                                    activeRoom.code }}</span>
                             </p>
                         </div>
 
@@ -682,7 +754,7 @@ const submitRoom = () => {
                                             class="mt-1 block w-full rounded-xl border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.3)] bg-[#0E1525] text-white text-sm" />
                                         <span class="text-[10px] text-slate-400">{{
                                             formatCOP(safePricingRule.price_per_round)
-                                            }} / ronda</span>
+                                        }} / ronda</span>
                                     </div>
 
                                     <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-200">
@@ -695,7 +767,7 @@ const submitRoom = () => {
                                         <span class="text-[11px] text-slate-400 mr-2">Total Orden:</span>
                                         <span class="text-base font-black text-blue-300">{{
                                             formatCOP(calculatedOrderTotal)
-                                            }}</span>
+                                        }}</span>
                                     </div>
                                 </div>
                             </div>
@@ -704,14 +776,13 @@ const submitRoom = () => {
                         <!-- PESTAÑA 2: PREMIOS -->
                         <div v-show="activeConfigTab === 'prizes'"
                             class="space-y-4 h-full flex flex-col justify-center">
-                            <div class="flex items-center justify-between">
+                            <div class="flex items-center justify-between gap-2">
                                 <span class="text-xs font-bold text-slate-200 uppercase tracking-wider">
                                     Premios, Tarifas y Promoción (Flyer y Jugadores)
                                 </span>
-                                <button type="button" @click="generateWithAi" :disabled="isGeneratingAi"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50 border border-white/80 shadow-[0_0_14px_rgba(255,255,255,0.45)] transition">
-                                    <span>{{ isGeneratingAi ? 'Redactando...' : '✨ Redactar Flyer con IA' }}</span>
-                                </button>
+                                <span v-if="!canGenerateWhatsappAi" class="text-[11px] text-amber-300/90 font-semibold">
+                                    Crea la sala para generar el mensaje de WhatsApp con IA
+                                </span>
                             </div>
 
                             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -756,10 +827,18 @@ const submitRoom = () => {
                             </div>
 
                             <div>
-                                <label class="block text-[11px] font-semibold text-slate-400">Copy Promocional para
-                                    WhatsApp</label>
+                                <div class="flex items-center justify-between gap-2">
+                                    <label class="block text-[11px] font-semibold text-slate-400">Copy Promocional para
+                                        WhatsApp</label>
+                                    <button type="button" @click="generateWithAi"
+                                        :disabled="isGeneratingAi || !canGenerateWhatsappAi"
+                                        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed border border-white/70 transition">
+                                        <span>{{ isGeneratingAi ? 'Redactando...' : '✨ Generar WhatsApp con IA'
+                                            }}</span>
+                                    </button>
+                                </div>
                                 <textarea v-model="form.flyer_whatsapp_copy" rows="2"
-                                    placeholder="Usa 'Redactar Flyer con IA' o escribe aquí el mensaje de invitación para compartir..."
+                                    :placeholder="canGenerateWhatsappAi ? `Genera el mensaje con IA para la sala ${activeRoom.code} o escríbelo aquí...` : 'Primero crea la sala para generar el mensaje con IA con su código real...'"
                                     class="mt-1 block w-full rounded-xl border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.3)] bg-[#0E1525] text-white placeholder-slate-500 text-xs"></textarea>
                             </div>
                         </div>
@@ -840,18 +919,25 @@ const submitRoom = () => {
 
                         <!-- PESTAÑA 4: FLYER & QR -->
                         <div v-show="activeConfigTab === 'flyer'" class="space-y-4 h-full flex flex-col justify-center">
-                            <div class="flex items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                     <h4 class="text-sm font-bold text-white">Estudio de Flyer & QR</h4>
-                                    <p class="text-[11px] text-slate-400">Personaliza fuente, fondo, disposición y
-                                        descarga el
-                                        PNG</p>
+                                    <p class="text-[11px] text-slate-400">
+                                        <template v-if="canGenerateWhatsappAi">
+                                            Sala activa <strong class="font-mono text-emerald-300">{{ activeRoom.code
+                                                }}</strong> — genera el mensaje de WhatsApp con IA y descarga el PNG
+                                        </template>
+                                        <template v-else>
+                                            Crea la sala primero para habilitar la generación de mensaje WhatsApp con IA
+                                            y su código real
+                                        </template>
+                                    </p>
                                 </div>
-                                <div class="flex items-center gap-2">
-                                    <button v-if="selectedRoomForFlyer" type="button"
-                                        @click="selectedRoomForFlyer = null"
-                                        class="text-[11px] px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-white/80 shadow-[0_0_12px_rgba(255,255,255,0.4)] hover:bg-amber-500/30">
-                                        Sala: {{ selectedRoomForFlyer.code }} ✕
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <button type="button" @click="generateWithAi"
+                                        :disabled="isGeneratingAi || !canGenerateWhatsappAi"
+                                        class="py-1.5 px-3 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed text-white border border-white/80 shadow-[0_0_14px_rgba(255,255,255,0.45)] transition">
+                                        {{ isGeneratingAi ? 'Redactando...' : '✨ WhatsApp IA' }}
                                     </button>
                                     <button type="button" @click="downloadFlyerPng" :disabled="isDownloading"
                                         class="py-1.5 px-3.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white border border-white/80 shadow-[0_0_14px_rgba(255,255,255,0.45)] transition">
