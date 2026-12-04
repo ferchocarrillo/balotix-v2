@@ -596,6 +596,45 @@ const getUnmarkedMatchesCount = (card) => {
     return count;
 };
 
+const dismissedUnmarkedCount = ref(0);
+
+const unmarkedDistinctNumbers = computed(() => {
+    if (!Array.isArray(props.cards) || props.cards.length === 0) return [];
+    const distinct = new Set();
+
+    for (const card of props.cards) {
+        if (!Array.isArray(card.grid)) continue;
+        for (let rIdx = 0; rIdx < card.grid.length; rIdx++) {
+            const row = card.grid[rIdx] || [];
+            for (let cIdx = 0; cIdx < row.length; cIdx++) {
+                const cell = row[cIdx];
+                if (cell === 'FREE' || cell === null || cell === undefined || cell === '') continue;
+                const num = Number(cell);
+                if (Number.isNaN(num)) continue;
+                if (drawnSet.value.has(num) && !manualMarks.value[`${card.id}_${num}`]) {
+                    distinct.add(num);
+                }
+            }
+        }
+    }
+
+    return Array.from(distinct).sort((a, b) => a - b);
+});
+
+const showUnmarkedReminder = computed(() => {
+    if (isDuplicateSession.value || roomStatus.value === 'finished') return false;
+    const count = unmarkedDistinctNumbers.value.length;
+    if (count < 3) {
+        dismissedUnmarkedCount.value = 0;
+        return false;
+    }
+    return count > dismissedUnmarkedCount.value;
+});
+
+const dismissUnmarkedReminder = () => {
+    dismissedUnmarkedCount.value = unmarkedDistinctNumbers.value.length;
+};
+
 const resolve90BallMode = () => {
     const key = String(activePattern.value || '').trim().toLowerCase();
     const def = activePatternDef.value || {};
@@ -1099,6 +1138,27 @@ onUnmounted(() => {
                 </button>
             </div>
 
+            <!-- AVISO: 3 O MÁS NÚMEROS DISTINTOS YA SALIDOS SIN MARCAR -->
+            <div v-if="showUnmarkedReminder"
+                class="rounded-2xl border-2 border-amber-400 bg-amber-950/90 backdrop-blur-md px-4 py-3 flex items-center justify-between gap-3 shadow-[0_0_22px_rgba(251,191,36,0.35)]">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="text-2xl shrink-0">⚠️</span>
+                    <div class="min-w-0">
+                        <p class="text-xs font-black uppercase tracking-wider text-amber-300">
+                            ¡Tienes {{ unmarkedDistinctNumbers.length }} números sin marcar!
+                        </p>
+                        <p class="text-xs text-amber-100">
+                            Ya salieron y aún no los marcas en tus cartones:
+                            <strong class="font-mono text-white">{{ unmarkedDistinctNumbers.join(', ') }}</strong>.
+                        </p>
+                    </div>
+                </div>
+                <button type="button" @click="dismissUnmarkedReminder"
+                    class="px-2.5 py-1 rounded-lg bg-black/40 text-xs font-bold text-amber-200 hover:text-white shrink-0">
+                    ✕
+                </button>
+            </div>
+
             <!-- Bloqueo por Sesión Duplicada -->
             <div v-if="isDuplicateSession"
                 class="rounded-2xl border-2 border-amber-300/80 bg-[#0B0F19]/90 backdrop-blur-md p-6 text-center space-y-4 ring-1 ring-white/80 shadow-[0_0_28px_rgba(255,255,255,0.16)] my-6 max-w-3xl mx-auto">
@@ -1138,7 +1198,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                                }}s</strong>.
+                            }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"

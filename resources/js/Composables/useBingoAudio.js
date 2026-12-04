@@ -483,6 +483,7 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
                     const audio = new Audio();
                     currentAudio = audio;
                     audio.preload = 'auto';
+                    audio.volume = 1;
 
                     audio.onended = done;
                     audio.onerror = () => {
@@ -558,8 +559,9 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
         }
     };
 
-    const enqueue = (items, { replace = false } = {}) => {
+    const enqueue = (items, { replace = false, allowWhenEnded = false } = {}) => {
         if (isVoiceMuted() || destroyed || !Array.isArray(items) || items.length === 0) return;
+        if (roundEnded && !allowWhenEnded) return;
 
         if (replace) {
             stopVoiceQueue({ restoreBgm: false });
@@ -573,13 +575,13 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
     };
 
     const playFx = (fileName, { replace = false } = {}) => {
-        if (!fileName) return;
+        if (!fileName || roundEnded) return;
         const cleanName = String(fileName).trim().toLowerCase();
         enqueue([{ kind: 'url', url: `/audio/bingo/fx/${cleanName}` }], { replace });
     };
 
     const playPhrase = (fileName, { replace = false } = {}) => {
-        if (!fileName) return;
+        if (!fileName || roundEnded) return;
         const voice = getVoiceFolder();
         const cleanName = String(fileName).trim().toLowerCase();
         enqueue([{ kind: 'url', url: `/audio/bingo/${voice}/phrases/${cleanName}` }], { replace });
@@ -635,21 +637,30 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
     };
 
     const playWinnerCelebration = (phrase = null) => {
+        if (roundEnded) return;
         roundEnded = true;
         stopBgm();
 
         if (isVoiceMuted() || destroyed) return;
         const voice = getVoiceFolder();
-        const items = [{ kind: 'url', url: '/audio/bingo/fx/winner.mp3' }];
-
-        if (phrase?.file) {
-            items.push({
+        const items = [
+            {
                 kind: 'url',
-                url: `/audio/bingo/${voice}/phrases/${String(phrase.file).trim().toLowerCase()}`,
-            });
-        }
+                url: '/audio/bingo/fx/winner.mp3',
+                altUrl: '/audio/bingo/fx/drum_roll.mp3',
+            },
+        ];
 
-        enqueue(items, { replace: true });
+        const phraseFile = phrase?.file
+            ? String(phrase.file).trim().toLowerCase()
+            : 'ganador_02.mp3';
+
+        items.push({
+            kind: 'url',
+            url: `/audio/bingo/${voice}/phrases/${phraseFile}`,
+        });
+
+        enqueue(items, { replace: true, allowWhenEnded: true });
     };
 
     const resetRoundAudio = () => {
