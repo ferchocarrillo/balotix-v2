@@ -400,9 +400,7 @@ const riskBannerConfig = computed(() => {
                 :class="['rounded-2xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4', riskBannerConfig.border]">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2">
-                        <span :class="['text-xs font-bold px-2.5 py-0.5 rounded-full', riskBannerConfig.badge]">
-                            {{ stats.days_remaining > 0 ? `${stats.days_remaining} día(s) restantes` : 'Fecha próxima /
-                            vencida'
+                        <span :class="['text-xs font-bold px-2.5 py-0.5 rounded-full', riskBannerConfig.badge]"> {{ stats.days_remaining > 0 ? `${stats.days_remaining} día(s) restantes` : 'Fecha próxima / vencida'
                             }}
                         </span>
                         <h3 class="font-bold text-white text-base">{{ riskBannerConfig.title }}</h3>
@@ -553,9 +551,7 @@ const riskBannerConfig = computed(() => {
 
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-300">
-                                {{ manualForm.payment_status === 'pending' ? 'Nota / Compromiso de pago' : 'Comprobante
-                                / Nota'
-                                }}
+                                {{ manualForm.payment_status === 'pending' ? 'Nota / Compromiso de pago' : 'Comprobante / Nota' }}
                             </label>
                             <input v-model="manualForm.transaction_reference" type="text"
                                 :placeholder="manualForm.payment_status === 'pending' ? 'Ej: Apartado por WhatsApp, paga el viernes' : 'Ej: Ref Nequi #48291'"
@@ -564,9 +560,7 @@ const riskBannerConfig = computed(() => {
 
                         <button type="submit" :disabled="manualForm.processing"
                             class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition">
-                            {{ manualForm.payment_status === 'approved' ? 'Guardar y Aprobar en Caja' :
-                                (manualForm.payment_status === 'partial' ? 'Registrar Abono Parcial' : 'Apartar como
-                            Pendiente') }}
+                            {{ manualForm.payment_status === 'approved' ? 'Guardar y Aprobar en Caja' :     (manualForm.payment_status === 'partial' ? 'Registrar Abono Parcial' : 'Apartar como Pendiente') }}
                         </button>
                     </form>
                 </div>
