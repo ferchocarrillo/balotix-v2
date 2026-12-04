@@ -1,9 +1,5 @@
 import { ref, watch, onUnmounted } from 'vue';
 
-// En Vite, los archivos en /public se sirven en la raíz (/audio/...)
-// Si tus archivos están en /public/audio/bingo/bgm/<genero>/<archivo>,
-// usa una ruta relativa al archivo actual o '/public/...' según tu setup de Vite.
-// Esta forma funciona de manera confiable en Vite:
 const rawBgmFiles = import.meta.glob('/public/audio/bingo/bgm/*/*.{mp3,MP3,ogg,OGG,wav,WAV}', {
     eager: true,
 });
@@ -12,10 +8,8 @@ const buildPlaylistsFromFolders = () => {
     const byFolder = {};
 
     for (const fullPath of Object.keys(rawBgmFiles)) {
-        // fullPath suele venir como "/public/audio/bingo/bgm/jazz/track1.mp3"
         const normalized = fullPath.replace(/^\/public/, '');
         const parts = normalized.split('/').filter(Boolean);
-        // parts esperados: ['audio', 'bingo', 'bgm', '<genre>', '<filename>']
         const bgmIndex = parts.indexOf('bgm');
         const rawFolder = bgmIndex >= 0 && parts[bgmIndex + 1] ? parts[bgmIndex + 1] : 'general';
         const fileName = parts[parts.length - 1];
@@ -57,6 +51,7 @@ const BGM_CLIP_DURATION_MS = 90000;
 const BGM_FADEOUT_LEAD_MS = 2500;
 const BGM_NORMAL_VOL = 0.26;
 const BGM_DUCKED_VOL = 0.05;
+const MAX_AUDIO_ITEM_MS = 12000;
 
 const unrefVal = (val) => (val && typeof val === 'object' && 'value' in val ? val.value : val);
 
@@ -326,7 +321,6 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
                         scheduleClipWindow();
                     })
                     .catch(() => {
-                        // Probablemente bloqueado por autoplay hasta interacción del usuario
                         if (bgmAudio === audio) {
                             bgmPlaying.value = false;
                         }
@@ -483,7 +477,7 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
                 }
 
                 clearCurrentAudio();
-                currentTimer = setTimeout(done, 7500);
+                currentTimer = setTimeout(done, MAX_AUDIO_ITEM_MS);
 
                 try {
                     const audio = new Audio();
@@ -573,20 +567,22 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
 
         const token = runId;
         queue.push(...items);
-        processQueue(token);
+        if (!processing) {
+            processQueue(token);
+        }
     };
 
-    const playFx = (fileName) => {
+    const playFx = (fileName, { replace = false } = {}) => {
         if (!fileName) return;
         const cleanName = String(fileName).trim().toLowerCase();
-        enqueue([{ kind: 'url', url: `/audio/bingo/fx/${cleanName}` }], { replace: true });
+        enqueue([{ kind: 'url', url: `/audio/bingo/fx/${cleanName}` }], { replace });
     };
 
-    const playPhrase = (fileName) => {
+    const playPhrase = (fileName, { replace = false } = {}) => {
         if (!fileName) return;
         const voice = getVoiceFolder();
         const cleanName = String(fileName).trim().toLowerCase();
-        enqueue([{ kind: 'url', url: `/audio/bingo/${voice}/phrases/${cleanName}` }], { replace: true });
+        enqueue([{ kind: 'url', url: `/audio/bingo/${voice}/phrases/${cleanName}` }], { replace });
     };
 
     const pickPhraseFromPool = (pool) => {
@@ -599,7 +595,7 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
         return chosen;
     };
 
-    const announceBall = (ballNum, { withDrawFx = true, phrase = null } = {}) => {
+    const announceBall = (ballNum, { withDrawFx = true, phrase = null, replace = false } = {}) => {
         if (!ballNum || roundEnded) return;
 
         if (isBgmStreamActive()) {
@@ -635,7 +631,7 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
             });
         }
 
-        enqueue(items, { replace: true });
+        enqueue(items, { replace });
     };
 
     const playWinnerCelebration = (phrase = null) => {
