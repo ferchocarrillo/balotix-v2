@@ -67,6 +67,8 @@ let gameStartNoticeTimer = null;
 const REACTION_OPTIONS = [
     { key: 'a_una', emoji: '😰', label: 'A una' },
     { key: 'apura', emoji: '😤', label: 'Apura' },
+    { key: 'rabia', emoji: '😡', label: 'Rabia' },
+    { key: 'llanto', emoji: '😭', label: 'Llanto' },
     { key: 'caliente', emoji: '🔥', label: 'Caliente' },
     { key: 'suerte', emoji: '🍀', label: 'Suerte' },
     { key: 'uff', emoji: '😱', label: 'Uff' },
@@ -75,6 +77,7 @@ const REACTION_OPTIONS = [
 const REACTION_MAP = Object.fromEntries(REACTION_OPTIONS.map((r) => [r.key, r]));
 const MAX_FLOATING_BUBBLES = 12;
 const REACTION_COOLDOWN_MS = 2500;
+const REACTION_DURATION_MS = 4200;
 
 const floatingReactions = ref([]);
 const reactionsHidden = ref(false);
@@ -116,7 +119,7 @@ const spawnFloatingReaction = ({ id = null, reaction, sender = 'Jugador' }) => {
     const timer = setTimeout(() => {
         floatingReactions.value = floatingReactions.value.filter((item) => item.id !== bubbleId);
         reactionTimers.delete(bubbleId);
-    }, 2400);
+    }, REACTION_DURATION_MS);
     reactionTimers.set(bubbleId, timer);
 };
 
@@ -959,13 +962,13 @@ onUnmounted(() => {
             ]"></div>
         </div>
 
-        <!-- CARRIL LATERAL DE EMOTICONES FLOTANTES (NO BLOQUEA CLICS) -->
+        <!-- CARRIL LATERAL DE EMOTICONES FLOTANTES (SUBE HASTA CASI EL TOPE, SIN BLOQUEAR CLICS) -->
         <div v-if="!isDuplicateSession && !reactionsHidden && floatingReactions.length > 0"
-            class="fixed right-2 sm:right-4 bottom-40 sm:bottom-36 z-30 pointer-events-none flex flex-col-reverse gap-1.5 max-w-[165px]"
+            class="fixed right-2 sm:right-5 bottom-36 sm:bottom-32 z-50 pointer-events-none flex flex-col-reverse items-end gap-2 max-w-[180px]"
             aria-hidden="true">
             <div v-for="item in floatingReactions" :key="item.id"
-                class="balotix-float-bubble flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0B0F19]/90 border border-white/25 shadow-lg text-[11px]">
-                <span class="text-base leading-none">{{ item.emoji }}</span>
+                class="balotix-float-bubble flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0B0F19]/95 border border-white/35 shadow-[0_6px_20px_rgba(0,0,0,0.65)] text-[11px]">
+                <span class="text-lg leading-none">{{ item.emoji }}</span>
                 <div class="min-w-0 leading-tight">
                     <p class="font-black text-amber-300 truncate text-[10px]">{{ item.label }}</p>
                     <p class="text-slate-300 truncate text-[9px]">{{ item.sender }}</p>
@@ -1447,26 +1450,26 @@ onUnmounted(() => {
 @keyframes balotixFloatUp {
     0% {
         opacity: 0;
-        transform: translateY(14px) scale(0.92);
+        transform: translateY(0) scale(0.9);
     }
 
-    18% {
+    12% {
         opacity: 1;
-        transform: translateY(0) scale(1);
+        transform: translateY(-35px) scale(1);
     }
 
-    80% {
+    82% {
         opacity: 1;
-        transform: translateY(-28px) scale(1);
+        transform: translateY(-56vh) scale(1);
     }
 
     100% {
         opacity: 0;
-        transform: translateY(-44px) scale(0.95);
+        transform: translateY(-66vh) scale(0.94);
     }
 }
 
 .balotix-float-bubble {
-    animation: balotixFloatUp 2.4s ease-out forwards;
+    animation: balotixFloatUp 4.2s ease-out forwards;
 }
 </style>

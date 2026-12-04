@@ -1078,7 +1078,7 @@ class BingoLiveController extends Controller
 
     public function sendReaction(Request $request, string $code)
     {
-        $allowed = ['a_una', 'apura', 'caliente', 'suerte', 'uff', 'casi'];
+        $allowed = ['a_una', 'apura', 'caliente', 'suerte', 'uff', 'casi', 'rabia', 'llanto'];
         $validated = $request->validate([
             'reaction' => ['required', 'string', 'in:' . implode(',', $allowed)],
             'sender' => ['nullable', 'string', 'max:24'],

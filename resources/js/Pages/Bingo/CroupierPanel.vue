@@ -7,6 +7,15 @@ import { useBingoAudio } from '@/Composables/useBingoAudio';
 import axios from 'axios';
 import Swal from 'sweetalert2';
 
+const MIN_AUTO_SECONDS = 10;
+const MAX_AUTO_SECONDS = 30;
+
+const clampAutoSeconds = (val) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return MIN_AUTO_SECONDS;
+    return Math.min(MAX_AUTO_SECONDS, Math.max(MIN_AUTO_SECONDS, Math.round(n)));
+};
+
 const props = defineProps({
     room: Object,
     stats: Object,
@@ -57,7 +66,7 @@ const connectedPlayersList = ref(Array.isArray(props.stats?.connected_list) ? pr
 let presenceTimer = null;
 
 const drawMode = ref(props.room.draw_mode || 'manual');
-const autoSeconds = ref(Number(props.room.auto_draw_seconds || 5));
+const autoSeconds = ref(clampAutoSeconds(props.room.auto_draw_seconds ?? MIN_AUTO_SECONDS));
 const autoRunning = ref(false);
 const autoCountdown = ref(autoSeconds.value);
 const voiceGender = ref(props.room.announcer_voice || 'female');
@@ -68,6 +77,17 @@ const roomMusicEnabled = ref(props.room.bgm_enabled !== undefined ? Boolean(prop
 const togglingMusic = ref(false);
 
 let autoTimer = null;
+
+watch(autoSeconds, (val) => {
+    const clean = clampAutoSeconds(val);
+    if (clean !== val) {
+        autoSeconds.value = clean;
+        return;
+    }
+    if (!autoRunning.value) {
+        autoCountdown.value = clean;
+    }
+});
 
 const maxBalls = computed(() => Number(props.room.ball_type || 75));
 const allNumbers = computed(() => Array.from({ length: maxBalls.value }, (_, i) => i + 1));
@@ -199,7 +219,6 @@ const leadingPollPattern = computed(() => {
 });
 
 const resolveAutomaticPhrase = (totalDrawn) => {
-    if (drawMode.value === 'auto' && autoSeconds.value <= 3) return null;
     if (totalDrawn - lastPhraseBallIndex.value < 8) return null;
 
     let poolKey = null;
@@ -330,7 +349,7 @@ const drawNextBall = async () => {
         const finalPhrase = data.phrase || autoPhrase;
         announceBall(data.ball, { withDrawFx: true, phrase: finalPhrase });
 
-        autoCountdown.value = autoSeconds.value;
+        autoCountdown.value = clampAutoSeconds(autoSeconds.value);
     } catch (err) {
         stopAutoLoop();
         Swal.fire('Atención', err.response?.data?.message || 'No se pudo sacar la balota.', 'warning');
@@ -342,8 +361,10 @@ const drawNextBall = async () => {
 const startAutoLoop = () => {
     stopAutoLoop();
     if (roomStatus.value === 'finished') return;
+    const intervalSec = clampAutoSeconds(autoSeconds.value);
+    autoSeconds.value = intervalSec;
     autoRunning.value = true;
-    autoCountdown.value = autoSeconds.value;
+    autoCountdown.value = intervalSec;
 
     autoTimer = setInterval(() => {
         if (roomStatus.value === 'finished') {
@@ -1002,10 +1023,15 @@ const handleGenreChange = (newGenre) => {
                         <div v-if="drawMode === 'auto'"
                             class="p-3 rounded-xl bg-[#0E1525]/90 border border-white/15 space-y-2 text-left">
                             <div class="flex items-center justify-between text-xs">
-                                <span class="text-slate-300">Velocidad entre balotas:</span>
+                                <span class="text-slate-300">Velocidad entre balotas (10s - 30s):</span>
                                 <strong class="text-emerald-400">{{ autoSeconds }} segundos</strong>
                             </div>
-                            <input type="range" min="2" max="20" step="1" v-model.number="autoSeconds" class="w-full" />
+                            <input type="range" :min="MIN_AUTO_SECONDS" :max="MAX_AUTO_SECONDS" step="1"
+                                v-model.number="autoSeconds" class="w-full" />
+                            <div class="flex justify-between text-[10px] text-slate-400 font-mono">
+                                <span>{{ MIN_AUTO_SECONDS }}s (ágil/audio completo)</span>
+                                <span>{{ MAX_AUTO_SECONDS }}s (pausado)</span>
+                            </div>
                         </div>
 
                         <div
