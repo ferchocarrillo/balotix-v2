@@ -326,10 +326,17 @@ class BingoRoomController extends Controller
 
     public function wompiCheckoutData(BingoRoom $bingoRoom)
     {
-        $amountInCents = (int) round($bingoRoom->calculated_price * 100);
+        $reference = $bingoRoom->payment_reference ?: $bingoRoom->wompi_reference;
+        $amountInCents = (int) round((float) $bingoRoom->calculated_price * 100);
         $currency = 'COP';
-        $reference = $bingoRoom->payment_reference;
+        $publicKey = config('services.wompi.public_key');
         $integritySecret = config('services.wompi.integrity_secret');
+
+        if (empty($reference) || $amountInCents <= 0 || empty($publicKey) || empty($integritySecret)) {
+            return response()->json([
+                'message' => 'Faltan datos de pago o credenciales de Wompi para esta sala.',
+            ], 422);
+        }
 
         $signatureIntegrity = hash('sha256', "{$reference}{$amountInCents}{$currency}{$integritySecret}");
 
@@ -337,7 +344,7 @@ class BingoRoomController extends Controller
             'currency' => $currency,
             'amount_in_cents' => $amountInCents,
             'reference' => $reference,
-            'public_key' => config('services.wompi.public_key'),
+            'public_key' => $publicKey,
             'signature_integrity' => $signatureIntegrity,
             'redirect_url' => route('superadmin.bingo-rooms.index'),
         ]);

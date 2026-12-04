@@ -41,14 +41,29 @@ $obtenerTarifas = fn() => [
 
 Route::get('/', function () use ($obtenerTarifas) {
     $user = Auth::user();
+    $cookieUsada = request()->cookie('balotix_landing_demo_used') === '1';
 
     return Inertia::render('Welcome', [
         'canLogin' => Route::has('login'),
         'canRegister' => Route::has('register'),
         'tarifas' => $obtenerTarifas(),
-        'puedeUsarDemo' => $user ? is_null($user->demo_used_at ?? null) : true,
+        'puedeUsarDemo' => !$cookieUsada && ($user ? is_null($user->demo_used_at ?? null) : true),
     ]);
 })->name('home');
+
+Route::post('/demo/consumir', function (\Illuminate\Http\Request $request) {
+    $cookieName = 'balotix_landing_demo_used';
+
+    if ($user = $request->user()) {
+        if (is_null($user->demo_used_at ?? null)) {
+            $user->forceFill(['demo_used_at' => now()])->save();
+        }
+    }
+
+    return response()
+        ->json(['ok' => true, 'puedeUsarDemo' => false])
+        ->cookie($cookieName, '1', 60 * 24 * 365);
+})->middleware('throttle:20,1')->name('demo.consume');
 
 // Bloqueo de registro público directo
 Route::redirect('/register', '/login');
@@ -209,6 +224,11 @@ Route::middleware(['auth', 'verified'])
 Route::post('/bingo/rooms/{code}/reaction', [BingoLiveController::class, 'sendReaction'])
     ->middleware('throttle:30,1')
     ->name('bingo.reaction');
+
+
+
+
+
 
 /*
 ==========================================

@@ -110,18 +110,32 @@ const approveManual = async (room) => {
     }
 };
 
+const loadWompiWidget = () => new Promise((resolve, reject) => {
+    if (window.WidgetCheckout) return resolve();
+
+    const existing = document.querySelector('script[src="https://checkout.wompi.co/widget.js"]');
+    if (existing) {
+        existing.addEventListener('load', resolve, { once: true });
+        existing.addEventListener('error', reject, { once: true });
+        return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://checkout.wompi.co/widget.js';
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+});
+
 const openWompiCheckout = async (room) => {
     try {
         const { data } = await axios.get(route('superadmin.bingo-rooms.wompi', room.id));
 
-        if (!window.WidgetCheckout) {
-            await new Promise((resolve) => {
-                const script = document.createElement('script');
-                script.src = 'https://checkout.wompi.co/widget.js';
-                script.onload = resolve;
-                document.head.appendChild(script);
-            });
+        if (!data?.public_key || !data?.signature_integrity || !data?.reference || !data?.amount_in_cents) {
+            throw new Error('Datos de Wompi incompletos');
         }
+
+        await loadWompiWidget();
 
         const checkout = new window.WidgetCheckout({
             currency: data.currency,
@@ -133,14 +147,17 @@ const openWompiCheckout = async (room) => {
         });
 
         checkout.open((result) => {
-            const transaction = result.transaction;
-            if (transaction && transaction.status === 'APPROVED') {
+            const transaction = result?.transaction;
+            if (transaction?.status === 'APPROVED') {
                 Swal.fire('¡Pago Aprobado!', 'La sala se activará en unos segundos.', 'success');
                 router.reload({ only: ['rooms'] });
+            } else if (transaction?.status && ['DECLINED', 'ERROR', 'VOIDED'].includes(transaction.status)) {
+                Swal.fire('Pago no completado', `Estado de la transacción: ${transaction.status}`, 'warning');
             }
         });
-    } catch {
-        Swal.fire('Error', 'No se pudo iniciar la pasarela de pago Wompi.', 'error');
+    } catch (err) {
+        const msg = err?.response?.data?.message || 'No se pudo iniciar la pasarela de pago Wompi.';
+        Swal.fire('Error', msg, 'error');
     }
 };
 
