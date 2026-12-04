@@ -206,6 +206,10 @@ Route::middleware(['auth', 'verified'])
         Route::post('/audio-cue', [BingoLiveController::class, 'triggerAudioCue'])->name('audio-cue');
     });
 
+Route::post('/bingo/rooms/{code}/reaction', [BingoLiveController::class, 'sendReaction'])
+    ->middleware('throttle:30,1')
+    ->name('bingo.reaction');
+
 /*
 ==========================================
 | 5. RUTAS DE AUTENTICACIÓN (Breeze)

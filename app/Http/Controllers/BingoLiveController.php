@@ -7,6 +7,7 @@ use App\Events\BingoPollUpdated;
 use App\Events\BingoWinnerDeclared;
 use App\Models\BingoCardOrder;
 use App\Models\BingoRoom;
+use App\Events\BingoReactionSent;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
@@ -1073,5 +1074,29 @@ class BingoLiveController extends Controller
         ));
 
         return response()->json(['ok' => true, 'cue_id' => $cueId]);
+    }
+
+    public function sendReaction(Request $request, string $code)
+    {
+        $allowed = ['a_una', 'apura', 'caliente', 'suerte', 'uff', 'casi'];
+        $validated = $request->validate([
+            'reaction' => ['required', 'string', 'in:' . implode(',', $allowed)],
+            'sender' => ['nullable', 'string', 'max:24'],
+        ]);
+
+        $sender = trim((string) ($validated['sender'] ?? 'Jugador'));
+        if ($sender === '') {
+            $sender = 'Jugador';
+        }
+
+        $payload = [
+            'id' => uniqid('rx_', true),
+            'reaction' => $validated['reaction'],
+            'sender' => $sender,
+        ];
+
+        broadcast(new BingoReactionSent($code, $payload))->toOthers();
+
+        return response()->json(['ok' => true, 'reaction' => $payload], 202);
     }
 }

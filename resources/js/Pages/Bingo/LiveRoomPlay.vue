@@ -63,6 +63,95 @@ const playerMusicAllowed = computed(
 const gameStartNotice = ref(null);
 let gameStartNoticeTimer = null;
 
+// --- Emoticones flotantes ligeros (sin BD ni audio) ---
+const REACTION_OPTIONS = [
+    { key: 'a_una', emoji: '😰', label: 'A una' },
+    { key: 'apura', emoji: '😤', label: 'Apura' },
+    { key: 'caliente', emoji: '🔥', label: 'Caliente' },
+    { key: 'suerte', emoji: '🍀', label: 'Suerte' },
+    { key: 'uff', emoji: '😱', label: 'Uff' },
+    { key: 'casi', emoji: '🎉', label: '¡Casi!' },
+];
+const REACTION_MAP = Object.fromEntries(REACTION_OPTIONS.map((r) => [r.key, r]));
+const MAX_FLOATING_BUBBLES = 12;
+const REACTION_COOLDOWN_MS = 2500;
+
+const floatingReactions = ref([]);
+const reactionsHidden = ref(false);
+const reactionCooldown = ref(false);
+let reactionCooldownTimer = null;
+const reactionTimers = new Map();
+
+const spawnFloatingReaction = ({ id = null, reaction, sender = 'Jugador' }) => {
+    if (reactionsHidden.value || isDuplicateSession.value) return;
+    const meta = REACTION_MAP[reaction];
+    if (!meta) return;
+
+    const bubbleId = id || `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    if (reactionTimers.has(bubbleId)) return;
+
+    const nextList = [
+        ...floatingReactions.value,
+        {
+            id: bubbleId,
+            emoji: meta.emoji,
+            label: meta.label,
+            sender: String(sender || 'Jugador').slice(0, 18),
+        },
+    ];
+
+    if (nextList.length > MAX_FLOATING_BUBBLES) {
+        const overflow = nextList.splice(0, nextList.length - MAX_FLOATING_BUBBLES);
+        for (const old of overflow) {
+            const t = reactionTimers.get(old.id);
+            if (t) {
+                clearTimeout(t);
+                reactionTimers.delete(old.id);
+            }
+        }
+    }
+
+    floatingReactions.value = nextList;
+
+    const timer = setTimeout(() => {
+        floatingReactions.value = floatingReactions.value.filter((item) => item.id !== bubbleId);
+        reactionTimers.delete(bubbleId);
+    }, 2400);
+    reactionTimers.set(bubbleId, timer);
+};
+
+const sendReaction = async (reactionKey) => {
+    if (
+        reactionCooldown.value ||
+        reactionsHidden.value ||
+        isDuplicateSession.value ||
+        roomStatus.value === 'finished'
+    ) {
+        return;
+    }
+
+    const senderName = (props.playerName || 'Jugador').trim() || 'Jugador';
+    const localId = `loc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    spawnFloatingReaction({ id: localId, reaction: reactionKey, sender: senderName });
+
+    reactionCooldown.value = true;
+    if (reactionCooldownTimer) clearTimeout(reactionCooldownTimer);
+    reactionCooldownTimer = setTimeout(() => {
+        reactionCooldown.value = false;
+    }, REACTION_COOLDOWN_MS);
+
+    if (route().has('bingo.reaction')) {
+        try {
+            await axios.post(route('bingo.reaction', props.room.code), {
+                reaction: reactionKey,
+                sender: senderName,
+            });
+        } catch {
+            // La reacción local ya se mostró sin bloquear el juego
+        }
+    }
+};
+
 const activePatternDef = computed(() => {
     const rawKey = String(activePattern.value || 'full_house').trim();
     const normKey = rawKey.toLowerCase();
@@ -808,6 +897,15 @@ onMounted(() => {
                     }
                 }
             })
+            .listen('.reaction.sent', (e) => {
+                if (e?.reaction) {
+                    spawnFloatingReaction({
+                        id: e.id,
+                        reaction: e.reaction,
+                        sender: e.sender,
+                    });
+                }
+            })
             .listen('.winner.declared', (e) => {
                 if (isDuplicateSession.value) return;
                 roomStatus.value = 'finished';
@@ -828,6 +926,11 @@ onUnmounted(() => {
     stopSyncLoop();
     cancelAdZoneCountdown();
     if (gameStartNoticeTimer) clearTimeout(gameStartNoticeTimer);
+    if (reactionCooldownTimer) clearTimeout(reactionCooldownTimer);
+    for (const t of reactionTimers.values()) {
+        clearTimeout(t);
+    }
+    reactionTimers.clear();
     stopAllAudio();
     if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
@@ -846,7 +949,7 @@ onUnmounted(() => {
     <Head :title="`Jugando en Vivo - ${room.name}`" />
 
     <div translate="no"
-        class="notranslate relative min-h-[100dvh] text-slate-100 flex flex-col justify-between pb-44 sm:pb-40">
+        class="notranslate relative min-h-[100dvh] text-slate-100 flex flex-col justify-between pb-52 sm:pb-44">
         <!-- FONDO FIJO CON IMAGEN -->
         <div class="fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden" aria-hidden="true">
             <img src="/Imagenes/fondoBalotix.jpg" alt="" class="w-full h-full object-cover object-center" />
@@ -854,6 +957,20 @@ onUnmounted(() => {
                 'absolute inset-0 transition-colors duration-300',
                 roomStatus === 'finished' ? 'bg-[#070B14]/45' : 'bg-[#070B14]/75 backdrop-blur-[1px]'
             ]"></div>
+        </div>
+
+        <!-- CARRIL LATERAL DE EMOTICONES FLOTANTES (NO BLOQUEA CLICS) -->
+        <div v-if="!isDuplicateSession && !reactionsHidden && floatingReactions.length > 0"
+            class="fixed right-2 sm:right-4 bottom-40 sm:bottom-36 z-30 pointer-events-none flex flex-col-reverse gap-1.5 max-w-[165px]"
+            aria-hidden="true">
+            <div v-for="item in floatingReactions" :key="item.id"
+                class="balotix-float-bubble flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0B0F19]/90 border border-white/25 shadow-lg text-[11px]">
+                <span class="text-base leading-none">{{ item.emoji }}</span>
+                <div class="min-w-0 leading-tight">
+                    <p class="font-black text-amber-300 truncate text-[10px]">{{ item.label }}</p>
+                    <p class="text-slate-300 truncate text-[9px]">{{ item.sender }}</p>
+                </div>
+            </div>
         </div>
 
         <!-- ENCABEZADO REORGANIZADO EN 2 FILAS PARA MAYOR COMODIDAD TÁCTIL -->
@@ -1018,7 +1135,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                            }}s</strong>.
+                                }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"
@@ -1217,10 +1334,29 @@ onUnmounted(() => {
             </template>
         </main>
 
-        <!-- BARRA INFERIOR FIJA: RADAR DE MINI-CARTONES + BOTÓN ¡CANTAR BINGO! -->
+        <!-- BARRA INFERIOR FIJA: REACCIONES + RADAR DE MINI-CARTONES + BOTÓN ¡CANTAR BINGO! -->
         <footer v-if="!isDuplicateSession"
             class="fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-white/25 shadow-[0_-4px_24px_rgba(0,0,0,0.65)] px-2.5 py-2 space-y-2">
             <div class="max-w-3xl mx-auto space-y-2">
+                <!-- BARRA COMPACTA DE REACCIONES (COOLDOWN 2.5s) -->
+                <div v-if="roomStatus !== 'finished'"
+                    class="flex items-center justify-between gap-1.5 overflow-x-auto pb-0.5">
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button v-for="rx in REACTION_OPTIONS" :key="rx.key" type="button" @click="sendReaction(rx.key)"
+                            :disabled="reactionCooldown || reactionsHidden" :title="rx.label"
+                            class="px-2 py-1 rounded-lg bg-slate-900/95 hover:bg-slate-800 disabled:opacity-40 border border-white/15 text-[11px] font-bold text-slate-200 flex items-center gap-1 transition active:scale-95 shrink-0">
+                            <span>{{ rx.emoji }}</span>
+                            <span class="hidden sm:inline text-[10px]">{{ rx.label }}</span>
+                        </button>
+                    </div>
+
+                    <button type="button" @click="reactionsHidden = !reactionsHidden"
+                        :title="reactionsHidden ? 'Mostrar reacciones flotantes' : 'Ocultar reacciones flotantes'"
+                        class="px-2 py-1 rounded-lg bg-slate-900/80 border border-white/15 text-[10px] font-bold text-slate-400 hover:text-white shrink-0">
+                        {{ reactionsHidden ? '👁️ Ver emojis' : '🙈 Ocultar' }}
+                    </button>
+                </div>
+
                 <!-- MINI-CARTONES FIJOS (RADAR EN TIEMPO REAL) -->
                 <div v-if="cards && cards.length > 0 && roomStatus !== 'finished'" class="grid gap-1.5"
                     :style="{ gridTemplateColumns: `repeat(${Math.min(cards.length, 4)}, minmax(0, 1fr))` }">
@@ -1306,3 +1442,31 @@ onUnmounted(() => {
         </footer>
     </div>
 </template>
+
+<style scoped>
+@keyframes balotixFloatUp {
+    0% {
+        opacity: 0;
+        transform: translateY(14px) scale(0.92);
+    }
+
+    18% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+
+    80% {
+        opacity: 1;
+        transform: translateY(-28px) scale(1);
+    }
+
+    100% {
+        opacity: 0;
+        transform: translateY(-44px) scale(0.95);
+    }
+}
+
+.balotix-float-bubble {
+    animation: balotixFloatUp 2.4s ease-out forwards;
+}
+</style>
