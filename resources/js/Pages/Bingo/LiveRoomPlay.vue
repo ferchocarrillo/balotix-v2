@@ -2,7 +2,6 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Head, usePage, router } from '@inertiajs/vue3';
 import BingoPatternMiniCard from '@/Components/BingoPatternMiniCard.vue';
-import BingoVideoBackground from '@/Components/BingoVideoBackground.vue';
 import { useBingoAudio } from '@/Composables/useBingoAudio';
 import axios from 'axios';
 import Swal from 'sweetalert2';
@@ -848,8 +847,14 @@ onUnmounted(() => {
 
     <div translate="no"
         class="notranslate relative min-h-[100dvh] text-slate-100 flex flex-col justify-between pb-44 sm:pb-40">
-        <BingoVideoBackground src="/video/balotix_bg.mp4"
-            :overlay-class="roomStatus === 'finished' ? 'bg-[#070B14]/45' : 'bg-[#070B14]/75 backdrop-blur-[1px]'" />
+        <!-- FONDO FIJO CON IMAGEN -->
+        <div class="fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden" aria-hidden="true">
+            <img src="/Imagenes/fondoBalotix.jpg" alt="" class="w-full h-full object-cover object-center" />
+            <div :class="[
+                'absolute inset-0 transition-colors duration-300',
+                roomStatus === 'finished' ? 'bg-[#070B14]/45' : 'bg-[#070B14]/75 backdrop-blur-[1px]'
+            ]"></div>
+        </div>
 
         <!-- ENCABEZADO REORGANIZADO EN 2 FILAS PARA MAYOR COMODIDAD TÁCTIL -->
         <header
@@ -1013,7 +1018,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                                }}s</strong>.
+                            }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"

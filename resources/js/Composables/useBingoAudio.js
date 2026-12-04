@@ -1,6 +1,10 @@
 import { ref, watch, onUnmounted } from 'vue';
 
-const rawBgmFiles = import.meta.glob('/public/audio/bingo/bgm/*/*.{mp3,MP3,ogg,wav}', {
+// En Vite, los archivos en /public se sirven en la raíz (/audio/...)
+// Si tus archivos están en /public/audio/bingo/bgm/<genero>/<archivo>,
+// usa una ruta relativa al archivo actual o '/public/...' según tu setup de Vite.
+// Esta forma funciona de manera confiable en Vite:
+const rawBgmFiles = import.meta.glob('/public/audio/bingo/bgm/*/*.{mp3,MP3,ogg,OGG,wav,WAV}', {
     eager: true,
 });
 
@@ -8,9 +12,16 @@ const buildPlaylistsFromFolders = () => {
     const byFolder = {};
 
     for (const fullPath of Object.keys(rawBgmFiles)) {
-        const publicPath = fullPath.replace(/^\/public/, '');
-        const segments = publicPath.split('/').filter(Boolean);
-        const rawFolder = segments[3] || 'general';
+        // fullPath suele venir como "/public/audio/bingo/bgm/jazz/track1.mp3"
+        const normalized = fullPath.replace(/^\/public/, '');
+        const parts = normalized.split('/').filter(Boolean);
+        // parts esperados: ['audio', 'bingo', 'bgm', '<genre>', '<filename>']
+        const bgmIndex = parts.indexOf('bgm');
+        const rawFolder = bgmIndex >= 0 && parts[bgmIndex + 1] ? parts[bgmIndex + 1] : 'general';
+        const fileName = parts[parts.length - 1];
+
+        if (!fileName) continue;
+
         const folderKey = rawFolder
             .toLowerCase()
             .trim()
@@ -20,7 +31,7 @@ const buildPlaylistsFromFolders = () => {
             byFolder[folderKey] = [];
         }
 
-        const safeUrl = '/' + segments.map((s) => encodeURIComponent(s)).join('/');
+        const safeUrl = `/audio/bingo/bgm/${encodeURIComponent(rawFolder)}/${encodeURIComponent(fileName)}`;
         if (!byFolder[folderKey].includes(safeUrl)) {
             byFolder[folderKey].push(safeUrl);
         }
@@ -44,6 +55,10 @@ const BGM_GENRE_STORAGE_KEY = 'balotix_bgm_genre';
 
 const BGM_CLIP_DURATION_MS = 90000;
 const BGM_FADEOUT_LEAD_MS = 2500;
+const BGM_NORMAL_VOL = 0.26;
+const BGM_DUCKED_VOL = 0.05;
+
+const unrefVal = (val) => (val && typeof val === 'object' && 'value' in val ? val.value : val);
 
 export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false }) {
     const isPlaying = ref(false);
@@ -63,9 +78,6 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
     const bgmPlaying = ref(false);
     const availableGenres = Object.keys(BGM_PLAYLISTS);
 
-    const BGM_NORMAL_VOL = 0.26;
-    const BGM_DUCKED_VOL = 0.05;
-
     let queue = [];
     let processing = false;
     let currentAudio = null;
@@ -83,26 +95,30 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
     let roundEnded = false;
 
     const getLetter = (num) => {
-        if (!num || Number(ballType?.value ?? ballType) === 90) return '';
-        if (num <= 15) return 'b';
-        if (num <= 30) return 'i';
-        if (num <= 45) return 'n';
-        if (num <= 60) return 'g';
+        const n = Number(num);
+        if (!n || Number(unrefVal(ballType)) === 90) return '';
+        if (n <= 15) return 'b';
+        if (n <= 30) return 'i';
+        if (n <= 45) return 'n';
+        if (n <= 60) return 'g';
         return 'o';
     };
 
-    const getVoiceFolder = () => ((voiceGender?.value ?? voiceGender) === 'male' ? 'male' : 'female');
-    const isVoiceMuted = () => Boolean(muted?.value ?? muted);
+    const getVoiceFolder = () => (unrefVal(voiceGender) === 'male' ? 'male' : 'female');
+    const isVoiceMuted = () => Boolean(unrefVal(muted));
 
-    // La transmisión de música depende únicamente de si está habilitada para este contexto
     const isBgmStreamActive = () => {
-        const flag = Boolean(enableBgm?.value ?? enableBgm);
+        const flag = Boolean(unrefVal(enableBgm));
         return flag && !destroyed && !roundEnded;
     };
 
-    // La audibilidad de la música depende ÚNICAMENTE de bgmMuted (independiente de la voz)
     const isBgmAudible = () => {
         return isBgmStreamActive() && !bgmMuted.value;
+    };
+
+    const getDesiredBgmVolume = () => {
+        if (!isBgmAudible()) return 0;
+        return processing && !isVoiceMuted() ? BGM_DUCKED_VOL : BGM_NORMAL_VOL;
     };
 
     const clearBgmTimers = () => {
@@ -122,21 +138,25 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
 
     const fadeBgmTo = (targetVol, durationMs = 280) => {
         if (!bgmAudio || destroyed) return;
+
         if (bgmFadeTimer) {
             clearInterval(bgmFadeTimer);
             bgmFadeTimer = null;
         }
 
-        const effectiveTarget = !isBgmAudible()
-            ? 0
-            : Math.max(0, Math.min(1, targetVol));
+        const audible = isBgmAudible();
+        const effectiveTarget = audible ? Math.max(0, Math.min(1, targetVol)) : 0;
+        bgmAudio.muted = !audible;
 
-        bgmAudio.muted = !isBgmAudible();
+        if (!audible) {
+            bgmAudio.volume = 0;
+            return;
+        }
 
-        const startVol = bgmAudio.volume;
+        const startVol = Number.isFinite(bgmAudio.volume) ? bgmAudio.volume : 0;
         const diff = effectiveTarget - startVol;
 
-        if (Math.abs(diff) < 0.01) {
+        if (Math.abs(diff) < 0.01 || durationMs <= 0) {
             bgmAudio.volume = effectiveTarget;
             return;
         }
@@ -147,11 +167,16 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
 
         bgmFadeTimer = setInterval(() => {
             step += 1;
-            if (!bgmAudio || destroyed) {
+            if (!bgmAudio || destroyed || !isBgmAudible()) {
                 clearInterval(bgmFadeTimer);
                 bgmFadeTimer = null;
+                if (bgmAudio && !isBgmAudible()) {
+                    bgmAudio.volume = 0;
+                    bgmAudio.muted = true;
+                }
                 return;
             }
+
             const next = startVol + diff * (step / steps);
             bgmAudio.volume = Math.max(0, Math.min(1, next));
 
@@ -171,7 +196,7 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
             try {
                 bgmAudio.pause();
                 bgmAudio.currentTime = 0;
-                bgmAudio.src = '';
+                bgmAudio.removeAttribute('src');
                 bgmAudio.load();
             } catch {
                 // Ignorar errores al detener BGM
@@ -182,15 +207,23 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
     };
 
     const scheduleClipWindow = () => {
-        if (bgmClipTimeout) clearTimeout(bgmClipTimeout);
-        if (bgmFadeOutTimeout) clearTimeout(bgmFadeOutTimeout);
+        if (bgmClipTimeout) {
+            clearTimeout(bgmClipTimeout);
+            bgmClipTimeout = null;
+        }
+        if (bgmFadeOutTimeout) {
+            clearTimeout(bgmFadeOutTimeout);
+            bgmFadeOutTimeout = null;
+        }
 
         bgmFadeOutTimeout = setTimeout(() => {
-            fadeBgmTo(0, BGM_FADEOUT_LEAD_MS - 200);
+            fadeBgmTo(0, Math.max(200, BGM_FADEOUT_LEAD_MS - 200));
         }, Math.max(1000, BGM_CLIP_DURATION_MS - BGM_FADEOUT_LEAD_MS));
 
         bgmClipTimeout = setTimeout(() => {
-            playNextBgmTrack();
+            if (isBgmStreamActive()) {
+                playNextBgmTrack();
+            }
         }, BGM_CLIP_DURATION_MS);
     };
 
@@ -203,9 +236,8 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
             );
             if (folders.length === 0) return null;
 
-            const otherFolders = folders.length > 1
-                ? folders.filter((f) => f !== lastMixFolder)
-                : folders;
+            const otherFolders =
+                folders.length > 1 ? folders.filter((f) => f !== lastMixFolder) : folders;
 
             const chosenFolder = otherFolders[Math.floor(Math.random() * otherFolders.length)];
             lastMixFolder = chosenFolder;
@@ -249,7 +281,10 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
         }
 
         const url = pickNextBgmTrack();
-        if (!url) return;
+        if (!url) {
+            bgmPlaying.value = false;
+            return;
+        }
 
         stopBgm();
 
@@ -261,35 +296,40 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
             audio.muted = !isBgmAudible();
 
             audio.onended = () => {
+                if (destroyed || !isBgmStreamActive()) return;
                 bgmErrorStreak = 0;
                 playNextBgmTrack();
             };
 
             audio.onerror = () => {
+                if (destroyed) return;
                 bgmErrorStreak += 1;
                 bgmPlaying.value = false;
-                if (bgmErrorStreak < list.length) {
+                if (isBgmStreamActive() && bgmErrorStreak < list.length) {
                     playNextBgmTrack();
                 }
             };
 
             audio.src = url;
+
             const playPromise = audio.play();
             if (playPromise && typeof playPromise.then === 'function') {
                 playPromise
                     .then(() => {
-                        if (!isBgmStreamActive()) {
+                        if (destroyed || !isBgmStreamActive() || bgmAudio !== audio) {
                             stopBgm();
                             return;
                         }
                         bgmErrorStreak = 0;
                         bgmPlaying.value = true;
-                        const target = processing && !isVoiceMuted() ? BGM_DUCKED_VOL : BGM_NORMAL_VOL;
-                        fadeBgmTo(target, 900);
+                        fadeBgmTo(getDesiredBgmVolume(), 900);
                         scheduleClipWindow();
                     })
                     .catch(() => {
-                        bgmPlaying.value = false;
+                        // Probablemente bloqueado por autoplay hasta interacción del usuario
+                        if (bgmAudio === audio) {
+                            bgmPlaying.value = false;
+                        }
                     });
             }
         } catch {
@@ -303,23 +343,31 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
         }
 
         if (bgmAudio) {
-            bgmAudio.muted = !isBgmAudible();
+            const audible = isBgmAudible();
+            bgmAudio.muted = !audible;
+
             if (bgmAudio.paused) {
-                bgmAudio
-                    .play()
-                    .then(() => {
-                        if (!isBgmStreamActive()) {
-                            stopBgm();
-                            return;
-                        }
-                        bgmPlaying.value = true;
-                        const target = processing && !isVoiceMuted() ? BGM_DUCKED_VOL : BGM_NORMAL_VOL;
-                        fadeBgmTo(target, 400);
-                    })
-                    .catch(() => {});
+                const playPromise = bgmAudio.play();
+                if (playPromise && typeof playPromise.then === 'function') {
+                    playPromise
+                        .then(() => {
+                            if (destroyed || !isBgmStreamActive() || !bgmAudio) {
+                                stopBgm();
+                                return;
+                            }
+                            bgmPlaying.value = true;
+                            fadeBgmTo(getDesiredBgmVolume(), 400);
+                            if (!bgmClipTimeout) {
+                                scheduleClipWindow();
+                            }
+                        })
+                        .catch(() => {
+                            bgmPlaying.value = false;
+                        });
+                }
             } else {
-                const target = processing && !isVoiceMuted() ? BGM_DUCKED_VOL : BGM_NORMAL_VOL;
-                fadeBgmTo(target, 300);
+                bgmPlaying.value = true;
+                fadeBgmTo(getDesiredBgmVolume(), 300);
             }
             return;
         }
@@ -334,16 +382,20 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
             window.localStorage.setItem(BGM_MUTE_STORAGE_KEY, bgmMuted.value ? '1' : '0');
         }
 
-        if (bgmAudio) {
-            bgmAudio.muted = !isBgmAudible();
-            const target = isBgmAudible()
-                ? (processing && !isVoiceMuted() ? BGM_DUCKED_VOL : BGM_NORMAL_VOL)
-                : 0;
-            fadeBgmTo(target, 250);
-            if (!bgmMuted.value && bgmAudio.paused) {
-                ensureBgmStarted();
+        if (!isBgmStreamActive()) {
+            if (bgmAudio) {
+                bgmAudio.muted = true;
+                bgmAudio.volume = 0;
             }
-        } else if (!bgmMuted.value) {
+            return;
+        }
+
+        if (bgmMuted.value) {
+            if (bgmAudio) {
+                bgmAudio.muted = true;
+                fadeBgmTo(0, 200);
+            }
+        } else {
             ensureBgmStarted();
         }
     };
@@ -383,7 +435,7 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
             try {
                 currentAudio.pause();
                 currentAudio.currentTime = 0;
-                currentAudio.src = '';
+                currentAudio.removeAttribute('src');
                 currentAudio.load();
             } catch {
                 // Ignorar errores al detener audio
@@ -424,21 +476,6 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
                 resolve();
             };
 
-            const handleAudioError = (nextAltUrl) => {
-                clearCurrentAudio();
-                if (isVoiceMuted() || destroyed || token !== runId) {
-                    done();
-                    return;
-                }
-
-                if (nextAltUrl) {
-                    tryPlay(nextAltUrl, '');
-                    return;
-                }
-
-                done();
-            };
-
             const tryPlay = (targetUrl, nextAltUrl) => {
                 if (isVoiceMuted() || destroyed || token !== runId) {
                     done();
@@ -454,7 +491,19 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
                     audio.preload = 'auto';
 
                     audio.onended = done;
-                    audio.onerror = () => handleAudioError(nextAltUrl);
+                    audio.onerror = () => {
+                        clearCurrentAudio();
+                        if (isVoiceMuted() || destroyed || token !== runId) {
+                            done();
+                            return;
+                        }
+                        if (nextAltUrl) {
+                            tryPlay(nextAltUrl, '');
+                        } else {
+                            done();
+                        }
+                    };
+
                     audio.src = targetUrl;
 
                     if (isVoiceMuted() || destroyed || token !== runId) {
@@ -464,7 +513,13 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
 
                     const playPromise = audio.play();
                     if (playPromise && typeof playPromise.catch === 'function') {
-                        playPromise.catch(() => handleAudioError(nextAltUrl));
+                        playPromise.catch(() => {
+                            if (nextAltUrl) {
+                                tryPlay(nextAltUrl, '');
+                            } else {
+                                done();
+                            }
+                        });
                     }
                 } catch {
                     done();
@@ -494,18 +549,8 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
                 const item = queue.shift();
                 if (!item) continue;
 
-                if (token !== runId) {
-                    queue = [];
-                    break;
-                }
-
                 if (item.kind === 'url') {
                     await playSingleUrl(item.url, token, item.altUrl || '');
-                }
-
-                if (token !== runId) {
-                    queue = [];
-                    break;
                 }
             }
         } finally {
@@ -622,26 +667,32 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
         watch(muted, (val) => {
             if (val) {
                 stopVoiceQueue({ restoreBgm: true });
+            } else if (isBgmAudible()) {
+                fadeBgmTo(BGM_NORMAL_VOL, 350);
             }
         });
     }
 
     const unlockAudioOnGesture = () => {
-        if (isBgmStreamActive()) {
+        if (isBgmStreamActive() && (!bgmAudio || bgmAudio.paused)) {
             ensureBgmStarted();
         }
     };
 
     if (typeof window !== 'undefined') {
-        window.addEventListener('pointerdown', unlockAudioOnGesture, { once: true });
+        window.addEventListener('pointerdown', unlockAudioOnGesture, { passive: true });
+        window.addEventListener('keydown', unlockAudioOnGesture, { passive: true });
     }
 
     if (enableBgm && typeof enableBgm === 'object' && 'value' in enableBgm) {
         watch(enableBgm, (allowed) => {
             if (!allowed) {
                 stopBgm();
-            } else if (isBgmStreamActive()) {
-                ensureBgmStarted();
+            } else {
+                roundEnded = false;
+                if (isBgmStreamActive()) {
+                    ensureBgmStarted();
+                }
             }
         });
     }
@@ -651,6 +702,7 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
         stopAllAudio();
         if (typeof window !== 'undefined') {
             window.removeEventListener('pointerdown', unlockAudioOnGesture);
+            window.removeEventListener('keydown', unlockAudioOnGesture);
         }
     });
 
