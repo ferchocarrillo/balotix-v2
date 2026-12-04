@@ -4,6 +4,15 @@ import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import Swal from 'sweetalert2';
 
+const PHONE_DIGITS_COUNT = 10;
+const phoneExactDigitsRegex = new RegExp(`^\\d{${PHONE_DIGITS_COUNT}}$`);
+
+const sanitizePhoneDigits = (value) =>
+    String(value || '').replace(/\D+/g, '').slice(0, PHONE_DIGITS_COUNT);
+
+const isValidPhoneDigits = (value) =>
+    phoneExactDigitsRegex.test(String(value || '').replace(/\D+/g, ''));
+
 const props = defineProps({
     room: Object,
     orders: Object,
@@ -87,6 +96,10 @@ const manualForm = useForm({
     transaction_reference: '',
 });
 
+const handlePlayerPhoneInput = (event) => {
+    manualForm.player_phone = sanitizePhoneDigits(event.target.value);
+};
+
 const toLocalDatetimeInput = (isoStr) => {
     if (!isoStr) return '';
     const d = new Date(isoStr);
@@ -164,6 +177,17 @@ const handleStatusChange = () => {
 };
 
 const submitManualOrder = () => {
+    manualForm.player_phone = sanitizePhoneDigits(manualForm.player_phone);
+
+    if (!isValidPhoneDigits(manualForm.player_phone)) {
+        Swal.fire(
+            'Teléfono inválido',
+            `El número de WhatsApp / teléfono debe tener exactamente ${PHONE_DIGITS_COUNT} dígitos.`,
+            'warning'
+        );
+        return;
+    }
+
     manualForm.post(route('bingo-rooms.collection.manual', props.room.id), {
         preserveScroll: true,
         onSuccess: () => {
@@ -377,7 +401,9 @@ const riskBannerConfig = computed(() => {
                 <div class="space-y-1">
                     <div class="flex items-center gap-2">
                         <span :class="['text-xs font-bold px-2.5 py-0.5 rounded-full', riskBannerConfig.badge]">
-                            {{ stats.days_remaining > 0 ? `${stats.days_remaining} día(s) restantes` : 'Fecha próxima / vencida' }}
+                            {{ stats.days_remaining > 0 ? `${stats.days_remaining} día(s) restantes` : 'Fecha próxima /
+                            vencida'
+                            }}
                         </span>
                         <h3 class="font-bold text-white text-base">{{ riskBannerConfig.title }}</h3>
                     </div>
@@ -457,8 +483,11 @@ const riskBannerConfig = computed(() => {
                         </div>
 
                         <div>
-                            <label class="block text-[11px] font-semibold text-slate-300">WhatsApp / Teléfono *</label>
-                            <input v-model="manualForm.player_phone" type="text" required placeholder="Ej: 3105551234"
+                            <label class="block text-[11px] font-semibold text-slate-300">WhatsApp / Teléfono ({{
+                                PHONE_DIGITS_COUNT }} dígitos) *</label>
+                            <input :value="manualForm.player_phone" @input="handlePlayerPhoneInput" type="tel"
+                                inputmode="numeric" autocomplete="tel-national" :maxlength="PHONE_DIGITS_COUNT"
+                                :pattern="`\\d{${PHONE_DIGITS_COUNT}}`" required placeholder="Ej: 3105551234"
                                 class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-xs" />
                         </div>
 
@@ -524,7 +553,9 @@ const riskBannerConfig = computed(() => {
 
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-300">
-                                {{ manualForm.payment_status === 'pending' ? 'Nota / Compromiso de pago' : 'Comprobante / Nota' }}
+                                {{ manualForm.payment_status === 'pending' ? 'Nota / Compromiso de pago' : 'Comprobante
+                                / Nota'
+                                }}
                             </label>
                             <input v-model="manualForm.transaction_reference" type="text"
                                 :placeholder="manualForm.payment_status === 'pending' ? 'Ej: Apartado por WhatsApp, paga el viernes' : 'Ej: Ref Nequi #48291'"
@@ -533,7 +564,9 @@ const riskBannerConfig = computed(() => {
 
                         <button type="submit" :disabled="manualForm.processing"
                             class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition">
-                            {{ manualForm.payment_status === 'approved' ? 'Guardar y Aprobar en Caja' : (manualForm.payment_status === 'partial' ? 'Registrar Abono Parcial' : 'Apartar como Pendiente') }}
+                            {{ manualForm.payment_status === 'approved' ? 'Guardar y Aprobar en Caja' :
+                                (manualForm.payment_status === 'partial' ? 'Registrar Abono Parcial' : 'Apartar como
+                            Pendiente') }}
                         </button>
                     </form>
                 </div>
@@ -618,7 +651,7 @@ const riskBannerConfig = computed(() => {
                                         <div class="text-[11px] text-slate-400">
                                             {{ paymentMethodLabels[order.payment_method] || order.payment_method }}
                                             <span v-if="order.transaction_reference">• {{ order.transaction_reference
-                                            }}</span>
+                                                }}</span>
                                         </div>
                                     </td>
                                     <td class="px-4 py-3">
