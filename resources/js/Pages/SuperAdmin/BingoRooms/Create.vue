@@ -600,9 +600,7 @@ const submitRoom = () => {
                         <div>
                             <h3 class="text-base font-bold text-white">Configurar Nueva Sala & Flyer</h3>
                             <p class="text-[11px] text-slate-400">
-                                {{ form.billing_type === 'internal' ? 'Autoconsumo ilimitado' : 'Orden comercial a la
-                                medida' }}
-                                • {{ form.ball_type }} balotas • {{ form.max_rounds_allowed }} ronda(s) • Voz: {{
+                                {{ form.billing_type === 'internal' ? 'Autoconsumo ilimitado' : 'Orden comercial a la  medida' }}  • {{ form.ball_type }} balotas • {{ form.max_rounds_allowed }} ronda(s) • Voz: {{
                                     form.announcer_voice === 'male' ? 'Hombre' : 'Mujer' }}
                                 <span v-if="activeRoom?.code" class="text-emerald-300 font-mono font-bold"> • Sala: {{
                                     activeRoom.code }}</span>
