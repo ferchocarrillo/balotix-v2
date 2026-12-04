@@ -646,7 +646,7 @@ const handleGenreChange = (newGenre) => {
     <Head :title="roomStatus === 'finished' ? `Resultados - ${room.name}` : `Croupier en Vivo - ${room.name}`" />
 
     <div translate="no" class="notranslate relative min-h-screen text-slate-100 p-4 sm:p-6">
-        <BingoVideoBackground src="/video/balotix_bg.mp4" overlay-class="bg-[#070B14]/80 backdrop-blur-[1px]" />
+        <BingoVideoBackground src="/Imagenes/fondoBalotix.jpg" overlay-class="bg-[#070B14]/80 backdrop-blur-[1px]" />
         <div class="relative z-10 max-w-7xl mx-auto space-y-6">
             <!-- Encabezado de Sala e Indicador de Rondas + Conectados en Vivo -->
             <div
@@ -677,13 +677,13 @@ const handleGenreChange = (newGenre) => {
                             class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 transition">
                             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
                             <span>{{ connectedPlayersCount }} conectado{{ connectedPlayersCount === 1 ? '' : 's'
-                            }}</span>
+                                }}</span>
                         </button>
                     </div>
                     <h1 class="text-xl font-black text-white mt-1">{{ room.name }}</h1>
                     <p class="text-xs text-slate-300">
                         Cartones aprobados en juego: <strong class="text-emerald-400">{{ stats.approved_cards
-                            }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
+                        }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
                             class="text-emerald-300">{{ connectedPlayersCount }}</strong> • Balotas cantadas: <strong
                             class="text-amber-300">{{ drawnBalls.length }} / {{ maxBalls }}</strong>
                     </p>
