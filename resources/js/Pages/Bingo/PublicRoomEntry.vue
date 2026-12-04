@@ -44,7 +44,6 @@ const tutorialVideoFailed = ref(false);
 const openTutorialModal = () => {
     unlockBrowserAudio();
     tutorialVideoFailed.value = false;
-    // Pausar el video promocional mientras se ve el tutorial
     if (videoPlayerRef.value && !videoPlayerRef.value.paused) {
         videoPlayerRef.value.pause();
     }
@@ -82,7 +81,7 @@ const unlockBrowserAudio = () => {
     }
 };
 
-// 1. REPRODUCTOR DE COMERCIALES EN VIDEO (BUCLE CONTINUO + TELEMETRÍA)
+// 1. REPRODUCTOR ÚNICO DE COMERCIALES EN VIDEO (SIN DUPLICADO PARA EVITAR TRABAS EN MÓVIL)
 const videoPlayerRef = ref(null);
 const currentAdIndex = ref(0);
 const videoProgress = ref(0);
@@ -118,8 +117,6 @@ const attemptPlayLobbyVideo = () => {
     const playPromise = el.play();
     if (playPromise !== undefined) {
         playPromise.catch(() => {
-            // Si entró directo por enlace y el navegador bloquea autoplay con sonido,
-            // arrancamos en silencio para no congelar el video y activamos audio al primer toque
             isMuted.value = true;
             el.muted = true;
             el.play().catch(() => { });
@@ -143,7 +140,7 @@ const playNextAd = () => {
 watch(currentAdIndex, () => {
     setTimeout(() => {
         attemptPlayLobbyVideo();
-    }, 40);
+    }, 50);
 });
 
 const handleTimeUpdate = () => {
@@ -236,7 +233,6 @@ const countdown = computed(() => {
     };
 });
 
-// Se habilita si ya empezó el sorteo (salieron balotas), si no hay fecha fija, o si faltan <= 5 minutos
 const canEnterTable = computed(() => {
     if (props.room.status === 'finished') return false;
     if (hasDrawnBalls.value) return true;
@@ -244,7 +240,6 @@ const canEnterTable = computed(() => {
     return secondsRemainingToStart.value <= PRE_OPEN_SECONDS;
 });
 
-// Tiempo restante hasta que se habilite el botón (5 min antes de scheduled_at)
 const tableUnlockCountdownText = computed(() => {
     const secsToUnlock = Math.max(0, secondsRemainingToStart.value - PRE_OPEN_SECONDS);
     const d = Math.floor(secsToUnlock / 86400);
@@ -260,7 +255,6 @@ const tableUnlockCountdownText = computed(() => {
     return parts.join(' ');
 });
 
-// Cuenta regresiva corta dentro de los últimos 5 minutos antes del inicio oficial
 const shortStartCountdownText = computed(() => {
     if (hasDrawnBalls.value) return '';
     const total = secondsRemainingToStart.value;
@@ -270,7 +264,7 @@ const shortStartCountdownText = computed(() => {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 });
 
-// 3. ENCUESTA DEMOCRÁTICA CON TODAS LAS FIGURAS HABILITADAS (CATÁLOGO DE 70)
+// 3. ENCUESTA DEMOCRÁTICA CON TODAS LAS FIGURAS HABILITADAS
 const livePoll = ref({ ...props.pollData });
 const selectedVote = ref(props.pollData?.user_vote || null);
 const previewVoteKey = ref(props.pollData?.user_vote || null);
@@ -364,10 +358,6 @@ const castPatternVote = async (patternKey) => {
 
 const handleFirstUserGesture = () => {
     unlockBrowserAudio();
-    if (isMuted.value && videoPlayerRef.value) {
-        isMuted.value = false;
-        videoPlayerRef.value.muted = false;
-    }
 };
 
 onMounted(() => {
@@ -588,39 +578,35 @@ const tickerItems = computed(() => {
 
     <div translate="no"
         class="notranslate min-h-[100dvh] bg-[#070B14] text-slate-100 selection:bg-amber-400 selection:text-slate-950">
-        <!-- PANTALLA PRINCIPAL INMERSIVA AJUSTADA A 100dvh EN MÓVIL Y ESCRITORIO -->
-        <section class="min-h-[100dvh] sm:h-[100dvh] flex flex-col justify-between overflow-hidden bg-black">
-            <div>
-                <!-- 1. BARRA SUPERIOR ULTRA-COMPACTA CON ACCESO AL VIDEO TUTORIAL -->
+        <!-- PANTALLA INICIAL COMPACTA EN 100dvh: TODO VISIBLE SIN DESPLAZAR -->
+        <section class="h-[100dvh] flex flex-col justify-between overflow-hidden bg-[#070B14]">
+            <div class="shrink-0">
+                <!-- 1. BARRA SUPERIOR COMPACTA -->
                 <header
-                    class="shrink-0 border-b border-slate-800/90 bg-[#0B0F19] px-3 py-2 flex items-center justify-between gap-2 z-30">
+                    class="border-b border-slate-800/90 bg-[#0B0F19] px-3 py-1.5 flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2 min-w-0">
                         <div
-                            class="w-7 h-7 shrink-0 rounded-lg bg-gradient-to-br from-amber-400 to-rose-600 flex items-center justify-center font-black text-slate-950 text-xs">
+                            class="w-6 h-6 shrink-0 rounded-lg bg-gradient-to-br from-amber-400 to-rose-600 flex items-center justify-center font-black text-slate-950 text-[11px]">
                             B
                         </div>
-                        <div class="truncate">
-                            <div class="flex items-center gap-1.5">
-                                <span class="font-black tracking-tight text-white text-xs sm:text-sm truncate">
-                                    {{ room.name }}
-                                </span>
-                                <span
-                                    class="shrink-0 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700">
-                                    {{ room.code }}
-                                </span>
-                            </div>
-                        </div>
+                        <span class="font-black tracking-tight text-white text-xs sm:text-sm truncate">
+                            {{ room.name }}
+                        </span>
+                        <span
+                            class="shrink-0 text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700">
+                            {{ room.code }}
+                        </span>
                     </div>
 
                     <div class="flex items-center gap-1.5 shrink-0">
                         <button type="button" @click="openTutorialModal"
-                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-black bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 transition">
+                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/40 transition">
                             <span>🎬</span>
                             <span>Cómo jugar</span>
                         </button>
 
                         <span v-if="hasDrawnBalls"
-                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-600 text-white animate-pulse">
+                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white animate-pulse">
                             ● EN VIVO
                         </span>
                         <span v-else
@@ -632,161 +618,162 @@ const tickerItems = computed(() => {
 
                 <!-- 2. FRANJA ROTATIVA CON DATOS DEL BINGO -->
                 <div
-                    class="shrink-0 bg-gradient-to-r from-[#0E1525] via-[#131C31] to-[#0E1525] border-b border-slate-800/90 py-1.5 overflow-hidden relative">
+                    class="bg-gradient-to-r from-[#0E1525] via-[#131C31] to-[#0E1525] border-b border-slate-800/90 py-1 overflow-hidden relative">
                     <div class="marquee-track flex items-center whitespace-nowrap">
-                        <div v-for="copy in 2" :key="copy" class="flex items-center gap-6 px-3">
+                        <div v-for="copy in 2" :key="copy" class="flex items-center gap-5 px-3">
                             <div v-for="(item, idx) in tickerItems" :key="`${copy}-${idx}`"
-                                class="inline-flex items-center gap-1.5 text-xs">
+                                class="inline-flex items-center gap-1 text-[11px]">
                                 <span>{{ item.icon }}</span>
-                                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                <span class="text-[9px] font-bold uppercase tracking-wider text-slate-400">
                                     {{ item.label }}:
                                 </span>
                                 <span :class="item.highlight ? 'font-black text-amber-400' : 'font-bold text-white'">
                                     {{ item.value }}
                                 </span>
-                                <span class="text-slate-700 ml-3">•</span>
+                                <span class="text-slate-700 ml-2">•</span>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- 3. CONTADOR DE TIEMPO COMPACTO -->
-                <div class="shrink-0 bg-[#090D16] border-b border-slate-800/90 px-3 py-1.5 sm:py-2">
+                <!-- 3. CONTADOR DE TIEMPO / AVISO DE SALA EN UNA SOLA LÍNEA -->
+                <div class="bg-[#090D16] border-b border-slate-800/90 px-3 py-1">
                     <div v-if="countdown.active && !countdown.expired && !hasDrawnBalls"
                         class="max-w-xl mx-auto flex items-center justify-between gap-2">
-                        <span
-                            class="text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-amber-400 shrink-0">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-400 shrink-0">
                             ⏳ Inicia en:
                         </span>
 
-                        <div class="flex items-center gap-1.5 sm:gap-2">
+                        <div class="flex items-center gap-1">
                             <div
-                                class="flex items-baseline gap-1 bg-[#111827] border border-slate-800 rounded-lg px-2 py-1">
-                                <span class="text-xs sm:text-base font-mono font-black text-white">{{ countdown.days
-                                    }}</span>
+                                class="flex items-baseline gap-0.5 bg-[#111827] border border-slate-800 rounded px-1.5 py-0.5">
+                                <span class="text-xs font-mono font-black text-white">{{ countdown.days }}</span>
                                 <span class="text-[9px] uppercase text-slate-400">d</span>
                             </div>
-                            <span class="text-slate-600 font-bold">:</span>
+                            <span class="text-slate-600 font-bold text-xs">:</span>
                             <div
-                                class="flex items-baseline gap-1 bg-[#111827] border border-slate-800 rounded-lg px-2 py-1">
-                                <span class="text-xs sm:text-base font-mono font-black text-white">{{ countdown.hours
-                                    }}</span>
+                                class="flex items-baseline gap-0.5 bg-[#111827] border border-slate-800 rounded px-1.5 py-0.5">
+                                <span class="text-xs font-mono font-black text-white">{{ countdown.hours }}</span>
                                 <span class="text-[9px] uppercase text-slate-400">h</span>
                             </div>
-                            <span class="text-slate-600 font-bold">:</span>
+                            <span class="text-slate-600 font-bold text-xs">:</span>
                             <div
-                                class="flex items-baseline gap-1 bg-[#111827] border border-slate-800 rounded-lg px-2 py-1">
-                                <span class="text-xs sm:text-base font-mono font-black text-amber-400">{{
-                                    countdown.minutes
-                                    }}</span>
+                                class="flex items-baseline gap-0.5 bg-[#111827] border border-slate-800 rounded px-1.5 py-0.5">
+                                <span class="text-xs font-mono font-black text-amber-400">{{ countdown.minutes }}</span>
                                 <span class="text-[9px] uppercase text-slate-400">m</span>
                             </div>
-                            <span class="text-slate-600 font-bold">:</span>
+                            <span class="text-slate-600 font-bold text-xs">:</span>
                             <div
-                                class="flex items-baseline gap-1 bg-[#111827] border border-slate-800 rounded-lg px-2 py-1">
-                                <span class="text-xs sm:text-base font-mono font-black text-emerald-400">{{
-                                    countdown.seconds }}</span>
+                                class="flex items-baseline gap-0.5 bg-[#111827] border border-slate-800 rounded px-1.5 py-0.5">
+                                <span class="text-xs font-mono font-black text-emerald-400">{{ countdown.seconds
+                                    }}</span>
                                 <span class="text-[9px] uppercase text-slate-400">s</span>
                             </div>
                         </div>
                     </div>
 
-                    <div v-else class="text-center py-0.5">
-                        <span class="text-xs font-black text-emerald-400">
-                            🎱 ¡Sala abierta! Desliza abajo para ver tus cartones y entrar a jugar.
+                    <div v-else class="text-center">
+                        <span class="text-[11px] font-black text-emerald-400">
+                            🎱 ¡Sala abierta! Usa los botones de abajo para ver cartones o apartar.
                         </span>
                     </div>
                 </div>
             </div>
 
-            <!-- 4. VIDEO PROMOCIONAL CON ALTURA CONTENIDA EN MÓVIL (100dvh) -->
-            <div
-                class="flex-1 max-h-[44dvh] sm:max-h-none relative bg-black overflow-hidden flex flex-col justify-between min-h-[210px]">
+            <!-- 4. VENTANA DE VIDEO DIMENSIONADA PARA VER EL VIDEO COMPLETO SIN FRANJAS EXCESIVAS -->
+            <div class="flex-1 flex flex-col items-center justify-center px-3 py-1.5 min-h-0">
                 <template v-if="currentAd">
-                    <video :key="`bg-${currentAd.resolved_video_url}`" :src="currentAd.resolved_video_url" autoplay
-                        muted loop playsinline
-                        class="absolute inset-0 w-full h-full object-cover opacity-25 blur-xl scale-110 pointer-events-none"></video>
-
-                    <video ref="videoPlayerRef" :key="currentAd.resolved_video_url" :src="currentAd.resolved_video_url"
-                        autoplay :muted="isMuted" playsinline @play="registerAdImpression(currentAd)"
-                        @timeupdate="handleTimeUpdate" @ended="playNextAd" @error="playNextAd"
-                        class="relative z-10 w-full h-full object-contain"></video>
-
                     <div
-                        class="absolute inset-0 z-20 bg-gradient-to-t from-black/90 via-transparent to-black/60 pointer-events-none">
-                    </div>
+                        class="w-full max-w-2xl max-h-full aspect-video rounded-2xl overflow-hidden bg-black border border-slate-800 relative flex items-center justify-center shadow-xl">
+                        <video ref="videoPlayerRef" :key="currentAd.resolved_video_url"
+                            :src="currentAd.resolved_video_url" autoplay :muted="isMuted" playsinline preload="metadata"
+                            @play="registerAdImpression(currentAd)" @timeupdate="handleTimeUpdate" @ended="playNextAd"
+                            @error="playNextAd" class="w-full h-full object-contain bg-black"></video>
 
-                    <div class="absolute top-0 inset-x-0 z-30 p-2.5 sm:p-3 flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-1.5 min-w-0">
-                            <span
-                                :class="['shrink-0 text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider', categoryBadge[currentAd.category]?.cls || 'bg-amber-400 text-slate-950']">
-                                {{ categoryBadge[currentAd.category]?.label || 'PUBLICIDAD' }}
-                            </span>
-                            <span class="text-xs font-bold text-white truncate drop-shadow">
-                                {{ currentAd.sponsor_name }}
-                            </span>
+                        <div
+                            class="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/55 pointer-events-none">
                         </div>
 
-                        <div class="flex items-center gap-1.5 shrink-0">
-                            <span v-if="activeAds.length > 1"
-                                class="text-[10px] font-mono text-white/90 bg-black/60 px-2 py-0.5 rounded-md border border-white/10">
-                                {{ currentAdIndex + 1 }}/{{ activeAds.length }}
-                            </span>
-                            <button type="button" @click="toggleMute"
-                                class="px-2.5 py-1 rounded-lg bg-black/70 hover:bg-black text-white text-[11px] font-bold border border-white/20 backdrop-blur-sm transition">
-                                {{ isMuted ? '🔇 Activar sonido' : '🔊 Silenciar' }}
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="absolute bottom-0 inset-x-0 z-30 p-2.5 sm:p-4 space-y-2">
-                        <div class="flex items-end justify-between gap-2">
-                            <div class="min-w-0 flex-1">
-                                <p
-                                    class="text-xs sm:text-sm font-black text-white line-clamp-1 sm:line-clamp-2 drop-shadow">
-                                    {{ currentAd.title }}
-                                </p>
+                        <div class="absolute top-0 inset-x-0 p-2 flex items-center justify-between gap-2 z-10">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <span
+                                    :class="['shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider', categoryBadge[currentAd.category]?.cls || 'bg-amber-400 text-slate-950']">
+                                    {{ categoryBadge[currentAd.category]?.label || 'PUBLICIDAD' }}
+                                </span>
+                                <span class="text-[11px] font-bold text-white truncate drop-shadow">
+                                    {{ currentAd.sponsor_name }}
+                                </span>
                             </div>
 
-                            <a v-if="currentAd.cta_url" :href="currentAd.cta_url" target="_blank" rel="noopener"
-                                @click="registerAdClick(currentAd)"
-                                class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow-lg transition">
-                                {{ currentAd.cta_label || 'Ver más' }} ↗
-                            </a>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <span v-if="activeAds.length > 1"
+                                    class="text-[10px] font-mono text-white/90 bg-black/65 px-1.5 py-0.5 rounded border border-white/10">
+                                    {{ currentAdIndex + 1 }}/{{ activeAds.length }}
+                                </span>
+                                <button type="button" @click="toggleMute"
+                                    class="px-2 py-0.5 rounded-lg bg-black/75 hover:bg-black text-white text-[10px] font-bold border border-white/20 transition">
+                                    {{ isMuted ? '🔇 Sonido' : '🔊 Silencio' }}
+                                </button>
+                            </div>
                         </div>
 
-                        <div class="w-full h-1 bg-white/20 rounded-full overflow-hidden">
-                            <div class="h-full bg-amber-400 transition-all duration-150 ease-linear"
-                                :style="{ width: `${videoProgress}%` }"></div>
+                        <div class="absolute bottom-0 inset-x-0 p-2 space-y-1.5 z-10">
+                            <div class="flex items-end justify-between gap-2">
+                                <p class="text-[11px] sm:text-xs font-black text-white line-clamp-1 drop-shadow">
+                                    {{ currentAd.title }}
+                                </p>
+
+                                <a v-if="currentAd.cta_url" :href="currentAd.cta_url" target="_blank" rel="noopener"
+                                    @click="registerAdClick(currentAd)"
+                                    class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] sm:text-xs shadow transition">
+                                    {{ currentAd.cta_label || 'Ver más' }} ↗
+                                </a>
+                            </div>
+
+                            <div class="w-full h-1 bg-white/20 rounded-full overflow-hidden">
+                                <div class="h-full bg-amber-400 transition-all duration-150 ease-linear"
+                                    :style="{ width: `${videoProgress}%` }"></div>
+                            </div>
                         </div>
                     </div>
                 </template>
 
                 <div v-else
-                    class="flex-1 flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-slate-900 via-[#0B0F19] to-slate-950">
-                    <span class="text-3xl mb-1.5">🎬</span>
-                    <p class="text-sm font-bold text-white">Espacio Publicitario Oficial Balotix</p>
-                    <p class="text-xs text-slate-400 max-w-xs mt-1">
+                    class="w-full max-w-2xl aspect-video max-h-full rounded-2xl border border-slate-800 flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-slate-900 via-[#0B0F19] to-slate-950">
+                    <span class="text-2xl mb-1">🎬</span>
+                    <p class="text-xs sm:text-sm font-bold text-white">Espacio Publicitario Oficial Balotix</p>
+                    <p class="text-[11px] text-slate-400 max-w-xs mt-0.5">
                         Aquí se reproducirán los comerciales en video mientras inicia el sorteo.
                     </p>
                 </div>
             </div>
 
-            <!-- 5. ACCIONES RÁPIDAS INFERIORES SIEMPRE VISIBLES EN EL 100dvh INICIAL -->
-            <div class="shrink-0 bg-[#0B0F19] border-t border-slate-800/90 px-3 py-2.5 z-30">
-                <div class="max-w-xl mx-auto grid grid-cols-3 gap-2">
-                    <button type="button" @click="scrollToCards('lookup')"
-                        class="py-2.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg transition truncate">
-                        🎟️ Mis Cartones
-                    </button>
-                    <button type="button" @click="scrollToCards('reserve')"
-                        class="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg transition truncate">
-                        + Apartar
-                    </button>
-                    <button type="button" @click="openTutorialModal"
-                        class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-400/30 font-bold text-xs transition truncate">
-                        🎬 Tutorial
-                    </button>
+            <!-- 5. PARTE INFERIOR SIEMPRE VISIBLE DENTRO DEL 100dvh -->
+            <div class="shrink-0 bg-[#0B0F19] border-t border-slate-800/90 px-3 py-2">
+                <div class="max-w-2xl mx-auto space-y-1.5">
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" @click="scrollToCards('lookup')"
+                            class="py-2 px-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow transition truncate">
+                            🎟️ Mis Cartones
+                        </button>
+                        <button type="button" @click="scrollToCards('reserve')"
+                            class="py-2 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition truncate">
+                            + Apartar
+                        </button>
+                        <button type="button" @click="openTutorialModal"
+                            class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-400/30 font-bold text-xs transition truncate">
+                            🎬 Tutorial
+                        </button>
+                    </div>
+
+                    <div class="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
+                        <span>1 cartón: <strong class="text-slate-200">{{ formatCOP(pricingTiers[1]) }}</strong></span>
+                        <span>Combo 4: <strong class="text-amber-400">{{ formatCOP(pricingTiers[4]) }}</strong></span>
+                        <button type="button" @click="scrollToCards('lookup')"
+                            class="text-sky-400 hover:text-sky-300 font-bold underline">
+                            Cartones y encuesta ↓
+                        </button>
+                    </div>
                 </div>
             </div>
         </section>
@@ -813,8 +800,8 @@ const tickerItems = computed(() => {
                 </div>
 
                 <div v-if="!tutorialVideoFailed" class="rounded-xl overflow-hidden bg-black border border-slate-800">
-                    <video :src="tutorialVideoSrc" controls autoplay playsinline @error="tutorialVideoFailed = true"
-                        class="w-full max-h-[55dvh] object-contain mx-auto"></video>
+                    <video :src="tutorialVideoSrc" controls autoplay playsinline preload="metadata"
+                        @error="tutorialVideoFailed = true" class="w-full max-h-[55dvh] object-contain mx-auto"></video>
                 </div>
 
                 <div v-else
@@ -1012,7 +999,6 @@ const tickerItems = computed(() => {
 
                 <!-- PESTAÑA B: APARTAR CARTONES NUEVOS CON ESCALA PROGRESIVA -->
                 <form v-else @submit.prevent="submitReservation" class="space-y-4">
-                    <!-- Selector visual de paquetes (1, 2, 3 y Combo 4) -->
                     <div class="space-y-2">
                         <div class="flex items-center justify-between">
                             <label class="block text-xs font-bold uppercase tracking-wider text-amber-400">
@@ -1133,7 +1119,6 @@ const tickerItems = computed(() => {
                     </div>
                 </div>
 
-                <!-- Filtro por categoría y buscador de figuras -->
                 <div class="flex flex-col sm:flex-row gap-2">
                     <input v-model="pollSearch" type="text"
                         placeholder="Buscar figura (Ej: Corazón, Letra A, Diamante...)"
@@ -1151,7 +1136,6 @@ const tickerItems = computed(() => {
                     </div>
                 </div>
 
-                <!-- Tablero B-I-N-G-O Grande + Opciones Votables -->
                 <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
                     <div
                         class="md:col-span-4 flex flex-col items-center p-3.5 rounded-xl bg-[#0E1525] border border-slate-800">
