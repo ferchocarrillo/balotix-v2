@@ -36,6 +36,23 @@ $obtenerTarifas = fn() => [
     'precio_plan_mensual' => 149900,
 ];
 
+$obtenerCanalesRecaudo = fn() => config('services.recaudo_directo', [
+    'titular' => env('RECAUDO_TITULAR', 'Titular de la Cuenta'),
+    'davivienda' => [
+        'tipo' => env('RECAUDO_DAVIVIENDA_TIPO', 'Cuenta de Ahorros'),
+        'numero' => env('RECAUDO_DAVIVIENDA_NUMERO', '000000000000'),
+    ],
+    'nequi' => [
+        'numero' => env('RECAUDO_NEQUI_NUMERO', '3000000000'),
+    ],
+    'daviplata' => [
+        'numero' => env('RECAUDO_DAVIPLATA_NUMERO', '3000000000'),
+    ],
+    'bre_b' => [
+        'llave' => env('RECAUDO_BRE_B_LLAVE', 'TU-LLAVE-BREB'),
+    ],
+]);
+
 $calcularPrecioPaquete = function (array $paquete) use ($obtenerTarifas): int {
     $tarifas = $obtenerTarifas();
 
@@ -89,7 +106,7 @@ Route::post('/demo/consumir', function (Request $request) {
         ->cookie($cookieName, '1', 60 * 24 * 365);
 })->middleware('throttle:20,1')->name('demo.consume');
 
-// Nota: se habilita /register (vía auth.php) para permitir el flujo de registro -> pago Wompi.
+// Registro habilitado vía auth.php para permitir el flujo registro -> orden de recaudo directo.
 // Si quieres cerrar el registro público en el futuro, vuelve a activar Route::redirect('/register', '/login');
 
 // Documentación legal pública (Términos, Condiciones y Política de Tratamiento de Datos)
@@ -122,8 +139,8 @@ Route::post('/lobby-ads/{lobbyAd}/click', [BingoLobbyAdController::class, 'regis
 ==========================================
 */
 
-Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas, $calcularPrecioPaquete) {
-    Route::get('/dashboard', function () use ($obtenerTarifas) {
+Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas, $obtenerCanalesRecaudo, $calcularPrecioPaquete) {
+    Route::get('/dashboard', function () use ($obtenerTarifas, $obtenerCanalesRecaudo) {
         $user = Auth::user();
 
         $salasOrganizador = BingoRoom::where(function ($q) use ($user) {
@@ -145,11 +162,11 @@ Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas,
             'tarifas' => $obtenerTarifas(),
             'puedeUsarDemo' => is_null($user->demo_used_at ?? null),
             'salasOrganizador' => $salasOrganizador,
-            'wompiPublicKey' => config('services.wompi.public_key', ''),
+            'canalesRecaudo' => $obtenerCanalesRecaudo(),
         ]);
     })->name('dashboard');
 
-    Route::post('/dashboard/wompi/iniciar-paquete', function (Request $request) use ($obtenerTarifas, $calcularPrecioPaquete) {
+    Route::post('/dashboard/paquetes/solicitar-manual', function (Request $request) use ($obtenerTarifas, $calcularPrecioPaquete) {
         $tarifas = $obtenerTarifas();
         $validated = $request->validate([
             'modalidad' => ['nullable', 'string', 'max:40'],
@@ -161,19 +178,14 @@ Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas,
         ]);
 
         $monto = $calcularPrecioPaquete($validated);
-        $amountInCents = $monto * 100;
-        $currency = 'COP';
-        $publicKey = config('services.wompi.public_key');
-        $integritySecret = config('services.wompi.integrity_secret');
-
-        if ($amountInCents <= 0 || empty($publicKey) || empty($integritySecret)) {
+        if ($monto <= 0) {
             return response()->json([
-                'message' => 'No hay credenciales de Wompi configuradas o el monto del paquete no es válido.',
+                'message' => 'El monto calculado para el paquete no es válido.',
             ], 422);
         }
 
         $user = $request->user();
-        $reference = 'BLX-' . now()->format('YmdHis') . '-' . strtoupper(Str::random(5));
+        $reference = 'ORD-' . now()->format('YmdHis') . '-' . strtoupper(Str::random(5));
 
         $room = BingoRoom::create([
             'name' => $validated['nombre_sala'] ?? ('Sala ' . ($validated['modalidad'] === 'mensual' ? 'Plan Mensual' : 'Evento') . ' — ' . $user->name),
@@ -196,49 +208,40 @@ Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas,
             'status' => 'pending_payment',
         ]);
 
-        $signatureIntegrity = hash('sha256', "{$reference}{$amountInCents}{$currency}{$integritySecret}");
-
         return response()->json([
-            'room_id' => $room->id,
-            'currency' => $currency,
-            'amount_in_cents' => $amountInCents,
-            'reference' => $reference,
-            'public_key' => $publicKey,
-            'signature_integrity' => $signatureIntegrity,
-            'redirect_url' => route('dashboard'),
-        ]);
-    })->name('dashboard.wompi.init');
+            'orden' => [
+                'room_id' => $room->id,
+                'sala_nombre' => $room->name,
+                'sala_codigo' => $room->code,
+                'referencia' => $reference,
+                'monto' => (int) $monto,
+                'moneda' => 'COP',
+                'estado' => $room->status,
+            ],
+        ], 201);
+    })->name('dashboard.orders.manual.store');
 
-    Route::get('/dashboard/wompi/sala/{bingoRoom}', function (Request $request, BingoRoom $bingoRoom) {
+    Route::get('/dashboard/ordenes/sala/{bingoRoom}', function (Request $request, BingoRoom $bingoRoom) {
         $user = $request->user();
         if ((int) $bingoRoom->admin_id !== (int) $user->id && (int) $bingoRoom->created_by !== (int) $user->id) {
             abort(403);
         }
 
-        $reference = $bingoRoom->payment_reference ?: $bingoRoom->wompi_reference;
-        $amountInCents = (int) round((float) $bingoRoom->calculated_price * 100);
-        $currency = 'COP';
-        $publicKey = config('services.wompi.public_key');
-        $integritySecret = config('services.wompi.integrity_secret');
-
-        if (empty($reference) || $amountInCents <= 0 || empty($publicKey) || empty($integritySecret)) {
-            return response()->json([
-                'message' => 'Faltan datos de pago o credenciales de Wompi para esta sala.',
-            ], 422);
-        }
-
-        $signatureIntegrity = hash('sha256', "{$reference}{$amountInCents}{$currency}{$integritySecret}");
+        $reference = $bingoRoom->payment_reference ?: ('ORD-' . $bingoRoom->id);
+        $monto = (int) round((float) $bingoRoom->calculated_price);
 
         return response()->json([
-            'room_id' => $bingoRoom->id,
-            'currency' => $currency,
-            'amount_in_cents' => $amountInCents,
-            'reference' => $reference,
-            'public_key' => $publicKey,
-            'signature_integrity' => $signatureIntegrity,
-            'redirect_url' => route('dashboard'),
+            'orden' => [
+                'room_id' => $bingoRoom->id,
+                'sala_nombre' => $bingoRoom->name,
+                'sala_codigo' => $bingoRoom->code,
+                'referencia' => $reference,
+                'monto' => $monto,
+                'moneda' => 'COP',
+                'estado' => $bingoRoom->status,
+            ],
         ]);
-    })->name('dashboard.wompi.room');
+    })->name('dashboard.orders.room.show');
 });
 
 Route::middleware('auth')->group(function () {
@@ -305,7 +308,6 @@ Route::middleware(['auth', 'verified'])
         Route::delete('/bingo-rooms/{bingoRoom}', [BingoRoomController::class, 'destroy'])->name('bingo-rooms.destroy');
         Route::patch('/bingo-rooms/{bingoRoom}/reassign', [BingoRoomController::class, 'reassign'])->name('bingo-rooms.reassign');
         Route::post('/bingo-rooms/{bingoRoom}/approve-manual', [BingoRoomController::class, 'approveManualPayment'])->name('bingo-rooms.approve-manual');
-        Route::get('/bingo-rooms/{bingoRoom}/wompi', [BingoRoomController::class, 'wompiCheckoutData'])->name('bingo-rooms.wompi');
         Route::post('/bingo-rooms/generate-flyer', [BingoRoomController::class, 'generateFlyerCopy'])->name('bingo-rooms.generate-flyer');
 
         // Parrilla de Comerciales en Video para Sala de Espera

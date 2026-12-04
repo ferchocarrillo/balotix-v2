@@ -43,9 +43,24 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
-    wompiPublicKey: {
-        type: String,
-        default: '',
+    canalesRecaudo: {
+        type: Object,
+        default: () => ({
+            titular: 'Titular de la Cuenta',
+            davivienda: {
+                tipo: 'Cuenta de Ahorros',
+                numero: '000000000000',
+            },
+            nequi: {
+                numero: '3000000000',
+            },
+            daviplata: {
+                numero: '3000000000',
+            },
+            bre_b: {
+                llave: 'TU-LLAVE-BREB',
+            },
+        }),
     },
 });
 
@@ -62,6 +77,7 @@ const esSuperAdmin = computed(() => {
 
 const mostrarConfigurador = ref(false);
 const procesandoPago = ref(false);
+const ordenRecaudoActiva = ref(null);
 const PAQUETE_PENDIENTE_KEY = 'balotix_paquete_pendiente';
 
 const formatoCOP = (valor) => {
@@ -72,77 +88,48 @@ const formatoCOP = (valor) => {
     }).format(valor || 0);
 };
 
-const loadWompiWidget = () => new Promise((resolve, reject) => {
-    if (window.WidgetCheckout) return resolve();
-
-    const existing = document.querySelector('script[src="https://checkout.wompi.co/widget.js"]');
-    if (existing) {
-        existing.addEventListener('load', resolve, { once: true });
-        existing.addEventListener('error', reject, { once: true });
-        return;
+const copiarTexto = async (texto, etiqueta = 'Dato') => {
+    if (!texto) return;
+    try {
+        await navigator.clipboard.writeText(String(texto));
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'success',
+            title: `${etiqueta} copiado`,
+            showConfirmButton: false,
+            timer: 1600,
+        });
+    } catch {
+        Swal.fire('Dato de recaudo', String(texto), 'info');
     }
-
-    const script = document.createElement('script');
-    script.src = 'https://checkout.wompi.co/widget.js';
-    script.onload = resolve;
-    script.onerror = reject;
-    document.head.appendChild(script);
-});
-
-const abrirWidgetConPayload = async (wompiData) => {
-    const publicKey = wompiData.public_key || props.wompiPublicKey;
-    if (!publicKey || !wompiData.signature_integrity || !wompiData.reference || !wompiData.amount_in_cents) {
-        throw new Error('Datos de Wompi incompletos');
-    }
-
-    await loadWompiWidget();
-
-    const checkout = new window.WidgetCheckout({
-        currency: wompiData.currency || 'COP',
-        amountInCents: wompiData.amount_in_cents,
-        reference: wompiData.reference,
-        publicKey,
-        signature: { integrity: wompiData.signature_integrity },
-        redirectUrl: wompiData.redirect_url || `${window.location.origin}/dashboard`,
-    });
-
-    checkout.open((result) => {
-        const transaction = result?.transaction;
-        if (transaction?.status === 'APPROVED') {
-            Swal.fire('¡Pago Aprobado!', 'Estamos activando tu sala y cupo en Balotix.', 'success');
-            router.reload({ only: ['salasOrganizador', 'planActivo', 'statsSuperAdmin'] });
-        } else if (transaction?.status && ['DECLINED', 'ERROR', 'VOIDED'].includes(transaction.status)) {
-            Swal.fire('Pago no completado', `Estado de Wompi: ${transaction.status}. Puedes reintentar desde tus salas.`, 'warning');
-            router.reload({ only: ['salasOrganizador', 'planActivo'] });
-        }
-    });
 };
 
-const iniciarPagoPaquete = async (paquete) => {
+const solicitarOrdenManual = async (paquete) => {
     if (procesandoPago.value || !paquete) return;
     procesandoPago.value = true;
 
     try {
-        // Endpoint de backend que crea la sala/orden en estado pending_payment y firma en Wompi
-        const { data } = await axios.post('/dashboard/wompi/iniciar-paquete', paquete);
-        await abrirWidgetConPayload(data);
+        const { data } = await axios.post('/dashboard/paquetes/solicitar-manual', paquete);
+        ordenRecaudoActiva.value = data.orden;
+        router.reload({ only: ['salasOrganizador', 'planActivo', 'statsSuperAdmin'] });
     } catch (err) {
-        const msg = err?.response?.data?.message || 'No se pudo iniciar el checkout de Wompi para el paquete seleccionado.';
+        const msg = err?.response?.data?.message || 'No se pudo generar la orden de recaudo directo.';
         Swal.fire('Atención', msg, 'error');
     } finally {
         procesandoPago.value = false;
     }
 };
 
-const pagarSalaPendiente = async (salaId) => {
+const verInstruccionesSalaPendiente = async (salaId) => {
     if (procesandoPago.value) return;
     procesandoPago.value = true;
 
     try {
-        const { data } = await axios.get(`/dashboard/wompi/sala/${salaId}`);
-        await abrirWidgetConPayload(data);
+        const { data } = await axios.get(`/dashboard/ordenes/sala/${salaId}`);
+        ordenRecaudoActiva.value = data.orden;
     } catch (err) {
-        const msg = err?.response?.data?.message || 'No se pudo abrir Wompi para esta sala.';
+        const msg = err?.response?.data?.message || 'No se pudieron consultar los datos de pago de esta sala.';
         Swal.fire('Error', msg, 'error');
     } finally {
         procesandoPago.value = false;
@@ -151,7 +138,7 @@ const pagarSalaPendiente = async (salaId) => {
 
 const manejarContinuarConfiguracion = async (paquete) => {
     mostrarConfigurador.value = false;
-    await iniciarPagoPaquete(paquete);
+    await solicitarOrdenManual(paquete);
 };
 
 onMounted(async () => {
@@ -161,12 +148,11 @@ onMounted(async () => {
         const raw = window.sessionStorage.getItem(PAQUETE_PENDIENTE_KEY);
         if (!raw) return;
 
-        // Se consume de inmediato para evitar reabrir Wompi si el usuario recarga la página
         window.sessionStorage.removeItem(PAQUETE_PENDIENTE_KEY);
         const paquete = JSON.parse(raw);
 
         if (paquete && paquete.modalidad !== 'demo') {
-            await iniciarPagoPaquete(paquete);
+            await solicitarOrdenManual(paquete);
         }
     } catch {
         window.sessionStorage.removeItem(PAQUETE_PENDIENTE_KEY);
@@ -355,7 +341,8 @@ onMounted(async () => {
                                 Estado de tu Cuenta
                             </span>
                             <h3 class="text-lg font-bold text-white">
-                                {{ planActivo ? `Plan Activo: ${planActivo.nombre}` : 'Aún no tienes un paquete de salas activo' }}
+                                {{ planActivo ? `Plan Activo: ${planActivo.nombre}` : 'Aún no tienes un paquete de salas
+                                activo' }}
                             </h3>
                             <p class="mt-1 text-xs sm:text-sm text-slate-300">
                                 <template v-if="planActivo">
@@ -364,7 +351,7 @@ onMounted(async () => {
                                 </template>
                                 <template v-else>
                                     Activa tu <strong>Demo Técnica Gratuita (1 sala · 4 cartones)</strong> o arma un
-                                    paquete a la medida de tu evento.
+                                    paquete a la medida de tu evento con recaudo directo.
                                 </template>
                             </p>
                         </div>
@@ -378,8 +365,8 @@ onMounted(async () => {
 
                             <button type="button" :disabled="procesandoPago" @click="mostrarConfigurador = true"
                                 class="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 transition shadow-[0_0_20px_rgba(59,130,246,0.4)]">
-                                {{ procesandoPago ? 'Conectando con Wompi...' : (planActivo ? 'Ampliar Cupo' :
-                                'Configurar Paquete') }}
+                                {{ procesandoPago ? 'Generando orden...' : (planActivo ? 'Ampliar Cupo' : 'Configurar
+                                Paquete') }}
                             </button>
                         </div>
                     </div>
@@ -400,8 +387,7 @@ onMounted(async () => {
                         <p class="text-sm font-semibold text-white">No tienes salas creadas todavía</p>
                         <p class="mt-1.5 text-xs text-slate-300 max-w-md mx-auto">
                             Activa tu demo gratuita o adquiere un paquete para crear tu primera sala con código único y
-                            cartones
-                            verificados.
+                            cartones verificados.
                         </p>
                     </div>
 
@@ -430,9 +416,9 @@ onMounted(async () => {
                                 <span class="text-[11px] text-slate-400">Ronda {{ sala.ronda_actual }}</span>
 
                                 <button v-if="sala.estado === 'pending_payment'" type="button"
-                                    :disabled="procesandoPago" @click="pagarSalaPendiente(sala.id)"
+                                    :disabled="procesandoPago" @click="verInstruccionesSalaPendiente(sala.id)"
                                     class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition">
-                                    Pagar con Wompi
+                                    Ver Datos de Pago
                                 </button>
 
                                 <Link v-else :href="`/organizador/salas/${sala.id}`"
@@ -446,10 +432,126 @@ onMounted(async () => {
             </template>
         </div>
 
+        <!-- Modal Configurador -->
         <div v-if="mostrarConfigurador"
             class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm overflow-y-auto">
             <BingoConfiguratorModal :tarifas="tarifas" :puede-usar-demo="puedeUsarDemo"
                 @continuar="manejarContinuarConfiguracion" @close="mostrarConfigurador = false" />
+        </div>
+
+        <!-- Modal de Instrucciones de Recaudo Directo -->
+        <div v-if="ordenRecaudoActiva"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm overflow-y-auto">
+            <div
+                class="w-full max-w-xl rounded-2xl border border-blue-500/40 bg-[#0B101D] p-6 text-slate-100 shadow-2xl space-y-5">
+                <div class="flex items-start justify-between border-b border-slate-800 pb-3.5">
+                    <div>
+                        <span
+                            class="inline-block rounded-full bg-amber-500/15 border border-amber-400/40 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                            Orden Registrada · Pendiente de Verificación
+                        </span>
+                        <h3 class="mt-1.5 text-lg font-extrabold text-white">
+                            Instrucciones de Recaudo Directo
+                        </h3>
+                        <p class="text-xs text-slate-400">
+                            Realiza tu transferencia y reporta la referencia <strong class="font-mono text-blue-300">{{
+                                ordenRecaudoActiva.referencia }}</strong> para activar tu sala.
+                        </p>
+                    </div>
+                    <button type="button" @click="ordenRecaudoActiva = null"
+                        class="text-slate-400 hover:text-white text-lg">✕</button>
+                </div>
+
+                <div
+                    class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-[#070B14]/80 p-4 text-xs">
+                    <div>
+                        <div class="text-slate-400">Referencia de Orden</div>
+                        <div class="mt-0.5 flex items-center gap-2 font-mono font-bold text-blue-300">
+                            <span>{{ ordenRecaudoActiva.referencia }}</span>
+                            <button type="button" @click="copiarTexto(ordenRecaudoActiva.referencia, 'Referencia')"
+                                class="rounded bg-blue-500/20 px-2 py-0.5 text-[10px] text-blue-200 hover:bg-blue-500/30">
+                                Copiar
+                            </button>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="text-slate-400">Total a Transferir</div>
+                        <div class="mt-0.5 text-base font-extrabold text-emerald-400">
+                            {{ formatoCOP(ordenRecaudoActiva.monto) }} COP
+                        </div>
+                    </div>
+                    <div class="sm:col-span-2">
+                        <div class="text-slate-400">Sala Vinculada</div>
+                        <div class="mt-0.5 font-semibold text-white">
+                            {{ ordenRecaudoActiva.sala_nombre }} ({{ ordenRecaudoActiva.sala_codigo }})
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-2.5 text-xs">
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-blue-300">
+                        Canales de Recaudo Habilitados · Titular: {{ canalesRecaudo.titular }}
+                    </div>
+
+                    <div
+                        class="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0E1526] px-4 py-3">
+                        <div>
+                            <div class="font-bold text-white">Davivienda ({{ canalesRecaudo.davivienda.tipo }})</div>
+                            <div class="font-mono text-slate-300 mt-0.5">{{ canalesRecaudo.davivienda.numero }}</div>
+                        </div>
+                        <button type="button"
+                            @click="copiarTexto(canalesRecaudo.davivienda.numero, 'Cuenta Davivienda')"
+                            class="rounded-lg bg-slate-800 px-3 py-1.5 font-semibold text-slate-200 hover:bg-slate-700">
+                            Copiar
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div
+                            class="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0E1526] px-4 py-3">
+                            <div>
+                                <div class="font-bold text-white">Nequi</div>
+                                <div class="font-mono text-slate-300 mt-0.5">{{ canalesRecaudo.nequi.numero }}</div>
+                            </div>
+                            <button type="button" @click="copiarTexto(canalesRecaudo.nequi.numero, 'Nequi')"
+                                class="rounded-lg bg-slate-800 px-2.5 py-1 font-semibold text-slate-200 hover:bg-slate-700">
+                                Copiar
+                            </button>
+                        </div>
+
+                        <div
+                            class="flex items-center justify-between rounded-xl border border-slate-800 bg-[#0E1526] px-4 py-3">
+                            <div>
+                                <div class="font-bold text-white">Daviplata</div>
+                                <div class="font-mono text-slate-300 mt-0.5">{{ canalesRecaudo.daviplata.numero }}</div>
+                            </div>
+                            <button type="button" @click="copiarTexto(canalesRecaudo.daviplata.numero, 'Daviplata')"
+                                class="rounded-lg bg-slate-800 px-2.5 py-1 font-semibold text-slate-200 hover:bg-slate-700">
+                                Copiar
+                            </button>
+                        </div>
+                    </div>
+
+                    <div
+                        class="flex items-center justify-between rounded-xl border border-blue-500/25 bg-blue-500/10 px-4 py-3">
+                        <div>
+                            <div class="font-bold text-blue-200">Llave Bre-B</div>
+                            <div class="font-mono text-white mt-0.5">{{ canalesRecaudo.bre_b.llave }}</div>
+                        </div>
+                        <button type="button" @click="copiarTexto(canalesRecaudo.bre_b.llave, 'Llave Bre-B')"
+                            class="rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-500">
+                            Copiar
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-2.5 pt-2 border-t border-slate-800">
+                    <button type="button" @click="ordenRecaudoActiva = null"
+                        class="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-blue-500 transition">
+                        Entendido, ir a mi Panel
+                    </button>
+                </div>
+            </div>
         </div>
     </AuthenticatedLayout>
 </template>
