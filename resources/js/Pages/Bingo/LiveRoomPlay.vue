@@ -21,11 +21,30 @@ const props = defineProps({
 const page = usePage();
 const patternsCatalog = computed(() => page.props.bingoPatternsCatalog || {});
 
+const extractBallNumber = (val) => {
+    if (val === null || val === undefined || val === '') return null;
+    if (typeof val === 'number') return Number.isFinite(val) && val > 0 ? Math.trunc(val) : null;
+    if (typeof val === 'object') {
+        return extractBallNumber(val.number ?? val.ball ?? val.value ?? null);
+    }
+    const match = String(val).match(/\d+/);
+    if (!match) return null;
+    const num = Number(match[0]);
+    return Number.isFinite(num) && num > 0 ? Math.trunc(num) : null;
+};
+
 const normalizeBallsList = (arr) => {
     const list = Array.isArray(arr) ? arr : Object.values(arr || {});
-    return list
-        .map((n) => Number(typeof n === 'object' && n !== null ? n.number ?? n.ball : n))
-        .filter((n) => !Number.isNaN(n) && n > 0);
+    const seen = new Set();
+    const result = [];
+    for (const item of list) {
+        const num = extractBallNumber(item);
+        if (num !== null && !seen.has(num)) {
+            seen.add(num);
+            result.push(num);
+        }
+    }
+    return result;
 };
 
 const drawnBalls = ref(normalizeBallsList(props.room.drawn_balls));
@@ -36,9 +55,12 @@ const maxRounds = computed(() => Number(props.room.max_rounds_allowed || 1));
 const initialPatterns = Array.isArray(props.room.winning_patterns) ? props.room.winning_patterns : [];
 const activePattern = ref(props.room.active_pattern || initialPatterns[0] || 'full_house');
 const isDuplicateSession = ref(Boolean(props.sessionBlocked));
-const roomMusicEnabled = ref(props.room.bgm_enabled !== undefined ? Boolean(props.room.bgm_enabled) : true);
 
-// Notificación de inicio de partida en tiempo real
+// La música de ambiente se controla localmente por cada jugador, sin bloquearse por el crupier
+const playerMusicAllowed = computed(
+    () => !isDuplicateSession.value && roomStatus.value !== 'finished'
+);
+
 const gameStartNotice = ref(null);
 let gameStartNoticeTimer = null;
 
@@ -72,6 +94,7 @@ const getOrCreateTabToken = () => {
 
 const tabToken = ref(getOrCreateTabToken());
 let syncTimer = null;
+let heartbeatCounter = 0;
 
 const loadInitialMute = () => {
     if (typeof window === 'undefined') return false;
@@ -136,7 +159,7 @@ const phoneLookup = ref(props.playerPhone || loadSavedPhone());
 const redirectCountdown = ref(null);
 let redirectTimer = null;
 
-const maxBalls = computed(() => Number(props.room.ball_type || 75));
+const maxBalls = computed(() => (Number(props.room.ball_type) === 90 ? 90 : 75));
 const allNumbers = computed(() => Array.from({ length: maxBalls.value }, (_, i) => i + 1));
 const drawnSet = computed(() => new Set(drawnBalls.value));
 const lastBall = computed(() => (drawnBalls.value.length ? drawnBalls.value[drawnBalls.value.length - 1] : null));
@@ -150,13 +173,6 @@ const bingo75Rows = computed(() => [
     { letter: 'O', start: 61, end: 75 },
 ]);
 
-const canPlayRoomMusic = computed(
-    () =>
-        !isDuplicateSession.value &&
-        roomStatus.value !== 'finished' &&
-        roomMusicEnabled.value
-);
-
 const {
     getLetter,
     playFx,
@@ -166,16 +182,23 @@ const {
     stopAllAudio,
     bgmGenre,
     bgmMuted,
+    availableGenres,
     toggleBgmMute,
     changeBgmGenre,
 } = useBingoAudio({
     voiceGender,
     muted: voiceMuted,
     ballType: maxBalls,
-    enableBgm: canPlayRoomMusic,
+    enableBgm: playerMusicAllowed,
 });
 
-// Anuncio hablado del patrón activo de la ronda
+const formatGenreLabel = (key) => {
+    if (!key || key === 'mix') return 'Mix General';
+    return String(key)
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+};
+
 const speakPatternAnnouncement = (patternName) => {
     if (voiceMuted.value || isDuplicateSession.value) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -209,14 +232,6 @@ const triggerGameStartedAlert = (customPatternName = null) => {
         gameStartNotice.value = null;
     }, 9000);
 };
-
-watch(roomMusicEnabled, (enabled) => {
-    if (!enabled && !bgmMuted.value) {
-        toggleBgmMute();
-    } else if (enabled && bgmMuted.value) {
-        toggleBgmMute();
-    }
-});
 
 const goToAdZone = () => {
     if (redirectTimer) {
@@ -279,11 +294,9 @@ const applyIncomingBalls = (nextList, latestBall = null, { announce = false, fx 
     }
 
     const merged = [...normalizedNext];
-    const extraBall = latestBall !== null && latestBall !== undefined && latestBall !== ''
-        ? Number(latestBall)
-        : null;
+    const extraBall = extractBallNumber(latestBall);
 
-    if (extraBall !== null && !Number.isNaN(extraBall) && extraBall > 0 && !merged.includes(extraBall)) {
+    if (extraBall !== null && !merged.includes(extraBall)) {
         merged.push(extraBall);
     }
 
@@ -306,6 +319,55 @@ const applyIncomingBalls = (nextList, latestBall = null, { announce = false, fx 
     }
 };
 
+const fetchRoomStateNow = async (activePhone = '', { sendHeartbeat = false } = {}) => {
+    if (roomStatus.value === 'finished' || isDuplicateSession.value) return;
+
+    try {
+        if (sendHeartbeat && activePhone) {
+            await axios.post(route('bingo.heartbeat', props.room.code), {
+                player_phone: activePhone,
+                tab_token: tabToken.value,
+            });
+        }
+
+        if (route().has('bingo.state')) {
+            const { data } = await axios.get(route('bingo.state', props.room.code), {
+                params: { _t: Date.now() },
+            });
+            if (data) {
+                if (Array.isArray(data.drawn_balls)) {
+                    applyIncomingBalls(data.drawn_balls, null, { announce: true });
+                }
+                if (data.active_pattern) {
+                    activePattern.value = data.active_pattern;
+                }
+                if (data.current_round) {
+                    currentRound.value = Number(data.current_round);
+                }
+                if (data.winner_summary) {
+                    winnerSummary.value = data.winner_summary;
+                }
+                if (data.status && data.status !== roomStatus.value) {
+                    const prevStatus = roomStatus.value;
+                    roomStatus.value = data.status;
+                    if (data.status === 'live' && prevStatus !== 'live') {
+                        triggerGameStartedAlert();
+                    } else if (data.status === 'finished' && redirectCountdown.value === null) {
+                        stopSyncLoop();
+                        startAdZoneCountdown();
+                    }
+                }
+            }
+        }
+    } catch (err) {
+        if (err.response?.status === 409) {
+            isDuplicateSession.value = true;
+            stopSyncLoop();
+            stopAllAudio();
+        }
+    }
+};
+
 const startSyncLoop = (activePhone) => {
     stopSyncLoop();
     if (isDuplicateSession.value || roomStatus.value === 'finished') return;
@@ -319,58 +381,13 @@ const startSyncLoop = (activePhone) => {
             return;
         }
 
-        try {
-            if (activePhone) {
-                await axios.post(route('bingo.heartbeat', props.room.code), {
-                    player_phone: activePhone,
-                    tab_token: tabToken.value,
-                });
-            }
-
-            if (route().has('bingo.state')) {
-                const { data } = await axios.get(route('bingo.state', props.room.code));
-                if (data) {
-                    if (Array.isArray(data.drawn_balls)) {
-                        applyIncomingBalls(data.drawn_balls, null, { announce: true });
-                    }
-                    if (data.active_pattern) {
-                        activePattern.value = data.active_pattern;
-                    }
-                    if (data.current_round) {
-                        currentRound.value = Number(data.current_round);
-                    }
-                    if (data.bgm_enabled !== undefined) {
-                        roomMusicEnabled.value = Boolean(data.bgm_enabled);
-                    }
-                    if (data.bgm_genre && data.bgm_genre !== bgmGenre.value) {
-                        changeBgmGenre(data.bgm_genre);
-                    }
-                    if (data.winner_summary) {
-                        winnerSummary.value = data.winner_summary;
-                    }
-                    if (data.status && data.status !== roomStatus.value) {
-                        const prevStatus = roomStatus.value;
-                        roomStatus.value = data.status;
-                        if (data.status === 'live' && prevStatus !== 'live') {
-                            triggerGameStartedAlert();
-                        } else if (data.status === 'finished' && redirectCountdown.value === null) {
-                            stopSyncLoop();
-                            startAdZoneCountdown();
-                        }
-                    }
-                }
-            }
-        } catch (err) {
-            if (err.response?.status === 409) {
-                isDuplicateSession.value = true;
-                stopSyncLoop();
-                stopAllAudio();
-            }
-        }
+        heartbeatCounter += 1;
+        const shouldSendHeartbeat = heartbeatCounter % 3 === 1;
+        await fetchRoomStateNow(activePhone, { sendHeartbeat: shouldSendHeartbeat });
     };
 
     tick();
-    syncTimer = setInterval(tick, 15000);
+    syncTimer = setInterval(tick, 5000);
 };
 
 const forceTakeoverSession = () => {
@@ -410,7 +427,6 @@ watch(
     { deep: true }
 );
 
-// Determina si una coordenada (rIdx, cIdx) pertenece al patrón activo para evitar confusiones visuales
 const isCellInActivePattern = (rIdx, cIdx) => {
     if (maxBalls.value === 90) {
         return true;
@@ -420,7 +436,6 @@ const isCellInActivePattern = (rIdx, cIdx) => {
     const dynamic = String(def.dynamic || '').toLowerCase();
     const rawKey = String(activePattern.value || '').toLowerCase();
 
-    // En líneas dinámicas (cualquier fila, columna o diagonal), todas las casillas participan como posibles líneas
     if (dynamic === 'line' || dynamic === 'double_line' || rawKey.includes('double')) {
         return true;
     }
@@ -467,7 +482,6 @@ const toggleCell = (cardId, cell) => {
     };
 };
 
-// Desplazamiento suave al tocar un mini-cartón fijo inferior
 const scrollToCard = (cardId) => {
     if (typeof document === 'undefined') return;
     const el = document.getElementById(`player-card-${cardId}`);
@@ -476,7 +490,6 @@ const scrollToCard = (cardId) => {
     }
 };
 
-// Conteo de coincidencias pendientes por tocar en cada cartón (para resaltar la miniatura)
 const getUnmarkedMatchesCount = (card) => {
     if (!Array.isArray(card.grid)) return 0;
     let count = 0;
@@ -720,7 +733,7 @@ const handleBallDrawnEvent = (e) => {
             ? e.drawn_balls
             : drawnBalls.value;
 
-    const ballVal = e.ball !== undefined && e.ball !== null && e.ball !== '' ? Number(e.ball) : null;
+    const ballVal = extractBallNumber(e.ball);
 
     const nextPattern = e.activePattern ?? e.active_pattern;
     if (nextPattern) activePattern.value = nextPattern;
@@ -744,10 +757,14 @@ const handleBallDrawnEvent = (e) => {
         fx: e.fx || null,
         phrase: e.phrase || null,
     });
+};
 
-    if (e.bgm_enabled !== undefined || e.bgmEnabled !== undefined) {
-        roomMusicEnabled.value = Boolean(e.bgm_enabled ?? e.bgmEnabled);
-    }
+const activePhoneForSession = computed(() => (props.playerPhone || loadSavedPhone() || '').replace(/\D+/g, ''));
+
+const handleVisibilityOrOnline = () => {
+    if (isDuplicateSession.value || roomStatus.value === 'finished') return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    fetchRoomStateNow(activePhoneForSession.value, { sendHeartbeat: false });
 };
 
 onMounted(() => {
@@ -755,11 +772,7 @@ onMounted(() => {
         return;
     }
 
-    if (!roomMusicEnabled.value && !bgmMuted.value) {
-        toggleBgmMute();
-    }
-
-    const activePhone = (props.playerPhone || loadSavedPhone() || '').replace(/\D+/g, '');
+    const activePhone = activePhoneForSession.value;
     if (typeof window !== 'undefined' && activePhone) {
         window.localStorage.setItem(PHONE_STORAGE_KEY, activePhone);
     }
@@ -769,6 +782,13 @@ onMounted(() => {
         startAdZoneCountdown();
     } else {
         startSyncLoop(activePhone);
+    }
+
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+    }
+    if (typeof window !== 'undefined') {
+        window.addEventListener('online', handleVisibilityOrOnline);
     }
 
     if (window.Echo) {
@@ -787,13 +807,6 @@ onMounted(() => {
                     if (e.status === 'live' && prevStatus !== 'live') {
                         triggerGameStartedAlert();
                     }
-                }
-                if (e.bgm_enabled !== undefined || e.bgmEnabled !== undefined) {
-                    roomMusicEnabled.value = Boolean(e.bgm_enabled ?? e.bgmEnabled);
-                }
-                const nextGenre = e.bgm_genre ?? e.bgmGenre;
-                if (nextGenre && nextGenre !== bgmGenre.value) {
-                    changeBgmGenre(nextGenre);
                 }
             })
             .listen('.winner.declared', (e) => {
@@ -817,6 +830,12 @@ onUnmounted(() => {
     cancelAdZoneCountdown();
     if (gameStartNoticeTimer) clearTimeout(gameStartNoticeTimer);
     stopAllAudio();
+    if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+    }
+    if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleVisibilityOrOnline);
+    }
     if (window.Echo) {
         window.Echo.leave(`bingo.room.${props.room.code}`);
     }
@@ -827,7 +846,8 @@ onUnmounted(() => {
 
     <Head :title="`Jugando en Vivo - ${room.name}`" />
 
-    <div class="relative min-h-[100dvh] text-slate-100 flex flex-col justify-between pb-44 sm:pb-40">
+    <div translate="no"
+        class="notranslate relative min-h-[100dvh] text-slate-100 flex flex-col justify-between pb-44 sm:pb-40">
         <BingoVideoBackground src="/video/balotix_bg.mp4"
             :overlay-class="roomStatus === 'finished' ? 'bg-[#070B14]/45' : 'bg-[#070B14]/75 backdrop-blur-[1px]'" />
 
@@ -881,20 +901,20 @@ onUnmounted(() => {
                 </button>
             </div>
 
-            <!-- FILA 2: BARRA INDEPENDIENTE DE AUDIO Y VOCES (BOTONES AMPLIOS Y CÓMODOS) -->
+            <!-- FILA 2: BARRA INDEPENDIENTE DE AUDIO, CARPETA MUSICAL Y VOCES -->
             <div v-if="!isDuplicateSession" class="border-t border-white/10 bg-[#080C15]/90 px-3 py-1.5">
-                <div class="max-w-3xl lg:max-w-7xl mx-auto flex items-center justify-between gap-2">
+                <div class="max-w-3xl lg:max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
                     <!-- Selector de Voz + Silenciar Narrador -->
                     <div class="flex items-center gap-1 bg-slate-900/95 border border-white/15 rounded-xl p-1 text-xs">
                         <button type="button" @click="voiceGender = 'female'" title="Voz femenina"
                             :class="['px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1', voiceGender === 'female' ? 'bg-pink-600 text-white shadow' : 'text-slate-400 hover:text-white']">
                             <span>👩</span>
-                            <span class="text-[10px] hidden xs:inline">Femenina</span>
+                            <span class="text-[10px] hidden sm:inline">Femenina</span>
                         </button>
                         <button type="button" @click="voiceGender = 'male'" title="Voz masculina"
                             :class="['px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1', voiceGender === 'male' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white']">
                             <span>👨</span>
-                            <span class="text-[10px] hidden xs:inline">Masculina</span>
+                            <span class="text-[10px] hidden sm:inline">Masculina</span>
                         </button>
                         <button type="button" @click="toggleMute"
                             :title="voiceMuted ? 'Activar voz del narrador' : 'Silenciar voz del narrador'" :class="[
@@ -908,17 +928,27 @@ onUnmounted(() => {
                         </button>
                     </div>
 
-                    <!-- Control Independiente de Música de Fondo -->
-                    <button v-if="roomMusicEnabled" type="button" @click="toggleBgmMute"
-                        :title="bgmMuted ? 'Activar música de fondo' : 'Silenciar música de fondo'" :class="[
-                            'px-3 py-1.5 rounded-xl border text-[11px] font-black transition flex items-center gap-1.5',
-                            bgmMuted
-                                ? 'bg-slate-900/95 border-white/15 text-slate-400'
-                                : 'bg-indigo-600/35 border-indigo-400/70 text-indigo-100 shadow-[0_0_12px_rgba(129,140,248,0.35)]'
-                        ]">
-                        <span>{{ bgmMuted ? '🔇' : '🎵' }}</span>
-                        <span>{{ bgmMuted ? 'Música Off' : 'Música On' }}</span>
-                    </button>
+                    <!-- Selector Independiente de Carpeta Musical + Mute -->
+                    <div class="flex items-center gap-1.5">
+                        <select v-if="availableGenres.length > 0" :value="bgmGenre"
+                            @change="changeBgmGenre($event.target.value)" title="Elige tu carpeta o estilo de música"
+                            class="rounded-xl border border-white/15 bg-slate-900/95 text-slate-200 text-[11px] font-bold px-2.5 py-1.5 focus:outline-none focus:border-indigo-400">
+                            <option v-for="genre in availableGenres" :key="genre" :value="genre">
+                                📂 {{ formatGenreLabel(genre) }}
+                            </option>
+                        </select>
+
+                        <button type="button" @click="toggleBgmMute"
+                            :title="bgmMuted ? 'Activar tu música de fondo' : 'Silenciar tu música de fondo'" :class="[
+                                'px-3 py-1.5 rounded-xl border text-[11px] font-black transition flex items-center gap-1.5',
+                                bgmMuted
+                                    ? 'bg-slate-900/95 border-white/15 text-slate-400'
+                                    : 'bg-indigo-600/35 border-indigo-400/70 text-indigo-100 shadow-[0_0_12px_rgba(129,140,248,0.35)]'
+                            ]">
+                            <span>{{ bgmMuted ? '🔇' : '🎵' }}</span>
+                            <span>{{ bgmMuted ? 'Música Off' : 'Música On' }}</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </header>
@@ -983,7 +1013,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                            }}s</strong>.
+                                }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"

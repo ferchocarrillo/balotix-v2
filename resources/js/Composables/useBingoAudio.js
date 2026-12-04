@@ -94,7 +94,7 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
     const getVoiceFolder = () => ((voiceGender?.value ?? voiceGender) === 'male' ? 'male' : 'female');
     const isVoiceMuted = () => Boolean(muted?.value ?? muted);
 
-    // La transmisión de música depende únicamente de si la sala la tiene habilitada
+    // La transmisión de música depende únicamente de si está habilitada para este contexto
     const isBgmStreamActive = () => {
         const flag = Boolean(enableBgm?.value ?? enableBgm);
         return flag && !destroyed && !roundEnded;
@@ -557,7 +557,6 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
     const announceBall = (ballNum, { withDrawFx = true, phrase = null } = {}) => {
         if (!ballNum || roundEnded) return;
 
-        // Aunque la voz esté muteada, aseguramos que la música de sala arranque si está activa
         if (isBgmStreamActive()) {
             ensureBgmStarted();
         }
@@ -619,21 +618,10 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
         }
     };
 
-    // Silenciar/activar SOLO la voz del narrador, sin tocar bgmAudio
     if (muted && typeof muted === 'object' && 'value' in muted) {
         watch(muted, (val) => {
             if (val) {
                 stopVoiceQueue({ restoreBgm: true });
-            }
-        });
-    }
-
-    if (enableBgm && typeof enableBgm === 'object' && 'value' in enableBgm) {
-        watch(enableBgm, (allowed) => {
-            if (!allowed) {
-                stopBgm();
-            } else if (isBgmStreamActive()) {
-                ensureBgmStarted();
             }
         });
     }
@@ -644,8 +632,18 @@ export function useBingoAudio({ voiceGender, muted, ballType, enableBgm = false 
         }
     };
 
-    if (typeof window !== 'undefined' && Boolean(enableBgm?.value ?? enableBgm)) {
+    if (typeof window !== 'undefined') {
         window.addEventListener('pointerdown', unlockAudioOnGesture, { once: true });
+    }
+
+    if (enableBgm && typeof enableBgm === 'object' && 'value' in enableBgm) {
+        watch(enableBgm, (allowed) => {
+            if (!allowed) {
+                stopBgm();
+            } else if (isBgmStreamActive()) {
+                ensureBgmStarted();
+            }
+        });
     }
 
     onUnmounted(() => {

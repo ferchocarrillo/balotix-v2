@@ -63,7 +63,7 @@ const autoCountdown = ref(autoSeconds.value);
 const voiceGender = ref(props.room.announcer_voice || 'female');
 const voiceMuted = ref(false);
 
-// Estado maestro de música ambiental para toda la sala
+// Estado local de música ambiental en consola (sin imponer sobre la experiencia de cada jugador)
 const roomMusicEnabled = ref(props.room.bgm_enabled !== undefined ? Boolean(props.room.bgm_enabled) : true);
 const togglingMusic = ref(false);
 
@@ -124,9 +124,7 @@ const {
     resetRoundAudio,
     stopAllAudio,
     bgmGenre,
-    bgmMuted,
     availableGenres,
-    toggleBgmMute,
     changeBgmGenre,
     ensureBgmStarted,
 } = useBingoAudio({
@@ -151,11 +149,7 @@ const toggleRoomMusic = async () => {
     const nextState = !roomMusicEnabled.value;
     roomMusicEnabled.value = nextState;
 
-    if (!nextState && !bgmMuted.value) {
-        toggleBgmMute();
-    } else if (nextState && bgmMuted.value) {
-        toggleBgmMute();
-    } else if (nextState) {
+    if (nextState) {
         ensureBgmStarted();
     }
 
@@ -589,10 +583,6 @@ onMounted(() => {
         window.speechSynthesis.getVoices();
     }
 
-    if (!roomMusicEnabled.value && !bgmMuted.value) {
-        toggleBgmMute();
-    }
-
     refreshRoomPresence();
     presenceTimer = setInterval(refreshRoomPresence, 12000);
 
@@ -607,10 +597,7 @@ onMounted(() => {
             .listen('.room.updated', (e) => {
                 if (e.connectedPlayers !== undefined) connectedPlayersCount.value = Number(e.connectedPlayers);
                 if (e.bgm_enabled !== undefined || e.bgmEnabled !== undefined) {
-                    const nextVal = Boolean(e.bgm_enabled ?? e.bgmEnabled);
-                    roomMusicEnabled.value = nextVal;
-                    if (!nextVal && !bgmMuted.value) toggleBgmMute();
-                    if (nextVal && bgmMuted.value) toggleBgmMute();
+                    roomMusicEnabled.value = Boolean(e.bgm_enabled ?? e.bgmEnabled);
                 }
             })
             .listen('.poll.updated', (e) => {
@@ -649,17 +636,8 @@ onUnmounted(() => {
     }
 });
 
-const handleGenreChange = async (newGenre) => {
+const handleGenreChange = (newGenre) => {
     changeBgmGenre(newGenre);
-    if (route().has('bingo-rooms.toggle-music')) {
-        try {
-            await axios.post(route('bingo-rooms.toggle-music', props.room.id), {
-                bgm_genre: newGenre,
-            });
-        } catch {
-            // Ignorar error de red
-        }
-    }
 };
 </script>
 
@@ -667,7 +645,7 @@ const handleGenreChange = async (newGenre) => {
 
     <Head :title="roomStatus === 'finished' ? `Resultados - ${room.name}` : `Croupier en Vivo - ${room.name}`" />
 
-    <div class="relative min-h-screen text-slate-100 p-4 sm:p-6">
+    <div translate="no" class="notranslate relative min-h-screen text-slate-100 p-4 sm:p-6">
         <BingoVideoBackground src="/video/balotix_bg.mp4" overlay-class="bg-[#070B14]/80 backdrop-blur-[1px]" />
         <div class="relative z-10 max-w-7xl mx-auto space-y-6">
             <!-- Encabezado de Sala e Indicador de Rondas + Conectados en Vivo -->
@@ -699,13 +677,13 @@ const handleGenreChange = async (newGenre) => {
                             class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 transition">
                             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
                             <span>{{ connectedPlayersCount }} conectado{{ connectedPlayersCount === 1 ? '' : 's'
-                                }}</span>
+                            }}</span>
                         </button>
                     </div>
                     <h1 class="text-xl font-black text-white mt-1">{{ room.name }}</h1>
                     <p class="text-xs text-slate-300">
                         Cartones aprobados en juego: <strong class="text-emerald-400">{{ stats.approved_cards
-                        }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
+                            }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
                             class="text-emerald-300">{{ connectedPlayersCount }}</strong> • Balotas cantadas: <strong
                             class="text-amber-300">{{ drawnBalls.length }} / {{ maxBalls }}</strong>
                     </p>
@@ -713,9 +691,9 @@ const handleGenreChange = async (newGenre) => {
 
                 <div class="flex flex-wrap items-center gap-2">
                     <template v-if="roomStatus !== 'finished'">
-                        <!-- Interruptor Global de Música Ambiental de la Sala -->
+                        <!-- Interruptor Local de Música en Consola -->
                         <button type="button" @click="toggleRoomMusic" :disabled="togglingMusic"
-                            :title="roomMusicEnabled ? 'Desactivar música en toda la sala' : 'Activar música en toda la sala'"
+                            :title="roomMusicEnabled ? 'Desactivar música en consola' : 'Activar música en consola'"
                             :class="[
                                 'px-3 py-2 rounded-xl text-xs font-black border transition flex items-center gap-1.5',
                                 roomMusicEnabled
