@@ -15,7 +15,10 @@ use App\Models\BingoRoom;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -27,17 +30,81 @@ use Inertia\Inertia;
 */
 
 $obtenerTarifas = fn() => [
-    'precio_base' => 10000,
-    'salas_incluidas' => 1,
-    'rondas_incluidas' => 1,
-    'cartones_incluidos' => 10,
     'max_cartones_escala' => 5000,
-    'precio_sala_extra' => 15000,
-    'precio_ronda_extra' => 4000,
-    'precio_bloque_cartones' => 10000,
-    'precio_dia_extra' => 5000,
-    'precio_plan_mensual' => 150000,
     'pesos_por_punto' => 100,
+    'paquete_default' => 'familiar',
+    'paquetes' => [
+        'familiar' => [
+            'codigo' => 'familiar',
+            'nombre' => 'Familiar y Amigos',
+            'precio_base' => 10000,
+            'salas_incluidas' => 1,
+            'rondas_incluidas' => 1,
+            'cartones_incluidos' => 15,
+            'max_salas' => 1,
+            'max_rondas' => 1,
+            'max_cartones' => 15,
+            'dias_incluidos' => 1,
+            'max_dias' => 1,
+            'precio_ronda_extra' => 0,
+            'precio_bloque_cartones' => 0,
+            'tamano_bloque_cartones' => 10,
+            'precio_dia_extra' => 0,
+            'requiere_aval' => false,
+            'escala_puntos' => 1.0,
+        ],
+        'empresas' => [
+            'codigo' => 'empresas',
+            'nombre' => 'Empresas, Colegios y Oficinas',
+            'precio_base' => 30000,
+            'salas_incluidas' => 1,
+            'rondas_incluidas' => 1,
+            'cartones_incluidos' => 40,
+            'max_salas' => 1,
+            'max_rondas' => 3,
+            'max_cartones' => 50,
+            'dias_incluidos' => 1,
+            'max_dias' => 1,
+            'precio_ronda_extra' => 10000,
+            'precio_bloque_cartones' => 5000,
+            'tamano_bloque_cartones' => 10,
+            'precio_dia_extra' => 0,
+            'requiere_aval' => false,
+            'escala_puntos' => 1.0,
+        ],
+        'eventos' => [
+            'codigo' => 'eventos',
+            'nombre' => 'Pequeños Eventos con Recaudo',
+            'precio_base' => 80000,
+            'salas_incluidas' => 1,
+            'rondas_incluidas' => 1,
+            'cartones_incluidos' => 100,
+            'max_salas' => 1,
+            'max_rondas' => 5,
+            'max_cartones' => 5000,
+            'dias_incluidos' => 1,
+            'max_dias' => 1,
+            'precio_ronda_extra' => 35000,
+            'precio_bloque_cartones' => 5000,
+            'tamano_bloque_cartones' => 10,
+            'precio_dia_extra' => 0,
+            'requiere_aval' => false,
+            'escala_puntos' => 1.0,
+        ],
+    ],
+    'bolsa' => [
+        'codigo' => 'bolsa',
+        'nombre' => 'Bolsa de Dinero Comercial',
+        'recarga_minima' => 20000,
+        'precio_apertura_sala' => 15000,
+        'rondas_incluidas_sala' => 1,
+        'precio_ronda_extra' => 12000,
+        'precio_carton_fijo' => 450,
+        'max_cartones_escala' => 5000,
+        'requiere_aval' => true,
+        'escala_puntos' => 0.25,
+        'pesos_por_punto_comercial' => 4000,
+    ],
 ];
 
 $obtenerCanalesRecaudo = fn() => [
@@ -73,32 +140,55 @@ $calcularVencimientoPuntos = fn(Carbon $fecha): Carbon => Carbon::create(
     1
 )->endOfMonth()->endOfDay();
 
-$normalizarConfiguracionPaquete = function (array $paquete, array $tarifas): array {
-    $modalidad = ($paquete['modalidad'] ?? 'evento') === 'mensual' ? 'mensual' : 'evento';
+$resolverCodigoPaquete = function (?string $codigo, array $tarifas): string {
+    $map = [
+        'familiar' => 'familiar',
+        'familiar_amigos' => 'familiar',
+        'empresas' => 'empresas',
+        'empresas_colegios' => 'empresas',
+        'oficinas' => 'empresas',
+        'eventos' => 'eventos',
+        'pequenos_eventos' => 'eventos',
+        'evento' => 'eventos',
+    ];
 
-    if ($modalidad === 'mensual') {
-        return [
-            'modalidad' => 'mensual',
-            'salas' => 8,
-            'rondas' => 5,
-            'cartones' => 150,
-            'dias' => 30,
-        ];
+    $normalizado = Str::of((string) $codigo)->lower()->trim()->value();
+    $resuelto = $map[$normalizado] ?? ($tarifas['paquete_default'] ?? 'familiar');
+
+    return array_key_exists($resuelto, $tarifas['paquetes']) ? $resuelto : 'familiar';
+};
+
+$normalizarConfiguracionPaquete = function (array $paquete, array $tarifas) use ($resolverCodigoPaquete): array {
+    $codigo = $resolverCodigoPaquete($paquete['paquete'] ?? ($paquete['modalidad'] ?? null), $tarifas);
+    $tier = $tarifas['paquetes'][$codigo];
+
+    $salasIncluidas = max(1, (int) $tier['salas_incluidas']);
+    $rondasIncluidas = max(1, (int) $tier['rondas_incluidas']);
+    $cartonesIncluidos = max(1, (int) $tier['cartones_incluidos']);
+    $maxSalas = max($salasIncluidas, (int) $tier['max_salas']);
+    $maxRondas = max($rondasIncluidas, (int) $tier['max_rondas']);
+    $maxCartones = max($cartonesIncluidos, min((int) ($tarifas['max_cartones_escala'] ?? 5000), (int) $tier['max_cartones']));
+    $tamanoBloque = max(1, (int) ($tier['tamano_bloque_cartones'] ?? 10));
+    $diasIncluidos = max(1, (int) ($tier['dias_incluidos'] ?? 1));
+    $maxDias = max($diasIncluidos, (int) ($tier['max_dias'] ?? 1));
+
+    $salas = min($maxSalas, max($salasIncluidas, (int) ($paquete['salas'] ?? $salasIncluidas)));
+    $rondas = min($maxRondas, max($rondasIncluidas, (int) ($paquete['rondas'] ?? $rondasIncluidas)));
+    $cartonesCrudos = min($maxCartones, max($cartonesIncluidos, (int) ($paquete['cartones'] ?? $cartonesIncluidos)));
+
+    if ($cartonesCrudos <= $cartonesIncluidos) {
+        $cartones = $cartonesIncluidos;
+    } else {
+        $bloques = (int) ceil(($cartonesCrudos - $cartonesIncluidos) / $tamanoBloque);
+        $cartones = min($maxCartones, $cartonesIncluidos + ($bloques * $tamanoBloque));
     }
 
-    $salasIncluidas = max(1, (int) $tarifas['salas_incluidas']);
-    $rondasIncluidas = max(1, (int) $tarifas['rondas_incluidas']);
-    $cartonesIncluidos = max(10, (int) $tarifas['cartones_incluidos']);
-    $maxCartones = max($cartonesIncluidos, (int) ($tarifas['max_cartones_escala'] ?? 5000));
-
-    $salas = min(20, max($salasIncluidas, (int) ($paquete['salas'] ?? $salasIncluidas)));
-    $rondas = min(20, max($rondasIncluidas, (int) ($paquete['rondas'] ?? $rondasIncluidas)));
-    $cartonesCrudos = min($maxCartones, max($cartonesIncluidos, (int) ($paquete['cartones'] ?? $cartonesIncluidos)));
-    $cartones = min($maxCartones, max($cartonesIncluidos, (int) (round($cartonesCrudos / 10) * 10)));
-    $dias = min(30, max(1, (int) ($paquete['dias'] ?? 1)));
+    $dias = min($maxDias, max($diasIncluidos, (int) ($paquete['dias'] ?? $diasIncluidos)));
 
     return [
         'modalidad' => 'evento',
+        'paquete' => $codigo,
+        'paquete_nombre' => $tier['nombre'],
         'salas' => $salas,
         'rondas' => $rondas,
         'cartones' => $cartones,
@@ -109,23 +199,31 @@ $normalizarConfiguracionPaquete = function (array $paquete, array $tarifas): arr
 $calcularPrecioPaquete = function (array $paquete) use ($obtenerTarifas, $normalizarConfiguracionPaquete): int {
     $tarifas = $obtenerTarifas();
     $cfg = $normalizarConfiguracionPaquete($paquete, $tarifas);
+    $tier = $tarifas['paquetes'][$cfg['paquete']];
 
-    if ($cfg['modalidad'] === 'mensual') {
-        return (int) $tarifas['precio_plan_mensual'];
-    }
+    $extraRondas = max(0, $cfg['rondas'] - (int) $tier['rondas_incluidas']);
+    $tamanoBloque = max(1, (int) ($tier['tamano_bloque_cartones'] ?? 10));
+    $bloquesCartones = intdiv(max(0, $cfg['cartones'] - (int) $tier['cartones_incluidos']), $tamanoBloque);
+    $extraDias = max(0, $cfg['dias'] - (int) ($tier['dias_incluidos'] ?? 1));
 
-    $extraSalas = max(0, $cfg['salas'] - (int) $tarifas['salas_incluidas']);
-    $extraRondas = max(0, $cfg['rondas'] - (int) $tarifas['rondas_incluidas']);
-    $bloquesCartones = intdiv(max(0, $cfg['cartones'] - (int) $tarifas['cartones_incluidos']), 10);
-    $extraDias = max(0, $cfg['dias'] - 1);
-
-    $total = (int) $tarifas['precio_base'];
-    $total += $extraSalas * (int) $tarifas['precio_sala_extra'];
-    $total += $extraRondas * (int) $tarifas['precio_ronda_extra'];
-    $total += $bloquesCartones * (int) $tarifas['precio_bloque_cartones'];
-    $total += $extraDias * (int) $tarifas['precio_dia_extra'];
+    $total = (int) $tier['precio_base'];
+    $total += $extraRondas * (int) $tier['precio_ronda_extra'];
+    $total += $bloquesCartones * (int) $tier['precio_bloque_cartones'];
+    $total += $extraDias * (int) $tier['precio_dia_extra'];
 
     return max(0, $total);
+};
+
+$calcularConsumoBolsa = function (int $rondasExtra, int $cartonesAsignados, array $tarifas): int {
+    $bolsa = $tarifas['bolsa'];
+    $rondas = max(0, $rondasExtra);
+    $cartones = max(0, min((int) ($bolsa['max_cartones_escala'] ?? 5000), $cartonesAsignados));
+
+    $total = (int) $bolsa['precio_apertura_sala'];
+    $total += $rondas * (int) $bolsa['precio_ronda_extra'];
+    $total += $cartones * (int) $bolsa['precio_carton_fijo'];
+
+    return $total;
 };
 
 /*
@@ -190,7 +288,12 @@ Route::post('/lobby-ads/{lobbyAd}/click', [BingoLobbyAdController::class, 'regis
 ==========================================
 */
 
-Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas, $obtenerCanalesRecaudo, $normalizarConfiguracionPaquete, $calcularPrecioPaquete) {
+Route::middleware(['auth', 'verified'])->group(function () use (
+    $obtenerTarifas,
+    $obtenerCanalesRecaudo,
+    $normalizarConfiguracionPaquete,
+    $calcularPrecioPaquete
+) {
     Route::get('/dashboard', function () use ($obtenerTarifas, $obtenerCanalesRecaudo) {
         $user = Auth::user();
 
@@ -214,8 +317,146 @@ Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas,
             'puedeUsarDemo' => is_null($user->demo_used_at ?? null),
             'salasOrganizador' => $salasOrganizador,
             'canalesRecaudo' => $obtenerCanalesRecaudo(),
+            'avalComercial' => [
+                'estado' => $user->commercial_approval_status ?? 'no_solicitado',
+                'saldo_bolsa' => (int) ($user->wallet_balance ?? 0),
+                'email_verificado_otp' => !is_null($user->commercial_email_verified_at ?? null),
+                'whatsapp_verificado_otp' => !is_null($user->commercial_whatsapp_verified_at ?? null),
+            ],
         ]);
     })->name('dashboard');
+
+    // Aval Comercial (Persona Natural / Promotor): Paso 1 identidad + CC, Paso 2 OTP correo/WhatsApp, Paso 3 canal/términos
+    Route::post('/dashboard/aval-comercial/solicitar', function (Request $request) {
+        $validated = $request->validate([
+            'nombre_responsable' => ['required', 'string', 'max:150'],
+            'numero_cedula' => ['required', 'string', 'max:30'],
+            'ciudad_departamento' => ['required', 'string', 'max:120'],
+            'correo_contacto' => ['required', 'email', 'max:150'],
+            'whatsapp_contacto' => ['required', 'string', 'max:30'],
+            'canal_convocatoria' => ['nullable', 'string', 'max:255'],
+            'frecuencia_estimada' => ['required', 'string', 'max:100'],
+            'acepta_reglas_bolsa' => ['accepted'],
+            'soporte_cedula' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+        ]);
+
+        $user = $request->user();
+        $rutaCedula = $request->file('soporte_cedula')->store('aval-comercial/cedulas', 'local');
+
+        $user->forceFill([
+            'commercial_full_name' => $validated['nombre_responsable'],
+            'commercial_document_number' => $validated['numero_cedula'],
+            'commercial_location' => $validated['ciudad_departamento'],
+            'commercial_contact_email' => $validated['correo_contacto'],
+            'commercial_contact_whatsapp' => $validated['whatsapp_contacto'],
+            'commercial_channel' => $validated['canal_convocatoria'] ?? null,
+            'commercial_frequency' => $validated['frecuencia_estimada'],
+            'commercial_id_document_path' => $rutaCedula,
+            'commercial_terms_accepted_at' => now(),
+            'commercial_approval_status' => 'verificando_contacto',
+        ])->save();
+
+        return response()->json([
+            'ok' => true,
+            'estado' => 'verificando_contacto',
+            'message' => 'Solicitud registrada. Confirma tu correo y número de WhatsApp con los códigos OTP.',
+        ]);
+    })->middleware('throttle:10,1')->name('dashboard.commercial.request');
+
+    Route::post('/dashboard/aval-comercial/otp/enviar', function (Request $request) {
+        $validated = $request->validate([
+            'canal' => ['required', 'in:email,whatsapp'],
+            'destino' => ['nullable', 'string', 'max:150'],
+        ]);
+
+        $user = $request->user();
+        $canal = $validated['canal'];
+        $destino = $validated['destino'] ?: ($canal === 'email'
+            ? ($user->commercial_contact_email ?? $user->email)
+            : ($user->commercial_contact_whatsapp ?? ''));
+
+        if (blank($destino)) {
+            return response()->json(['message' => 'Destino de contacto no disponible.'], 422);
+        }
+
+        $codigo = (string) random_int(100000, 999999);
+        $cacheKey = "balotix:otp:{$canal}:user:{$user->id}";
+
+        Cache::put($cacheKey, [
+            'hash' => Hash::make($codigo),
+            'destino' => $destino,
+            'intentos' => 0,
+        ], now()->addMinutes(15));
+
+        if ($canal === 'email') {
+            Mail::raw(
+                "Tu código de verificación comercial para Balotix 2.0 es: {$codigo}. Vence en 15 minutos.",
+                fn($message) => $message->to($destino)->subject('Código OTP de verificación — Balotix 2.0')
+            );
+        }
+
+        // El envío OTP por WhatsApp se despacha desde la capa transaccional de WhatsApp al confirmar el proveedor/API.
+        return response()->json([
+            'ok' => true,
+            'canal' => $canal,
+            'destino' => $destino,
+            'expira_en_minutos' => 15,
+            'message' => $canal === 'email'
+                ? 'Código OTP enviado al correo electrónico.'
+                : 'Código OTP generado para confirmación por WhatsApp.',
+        ]);
+    })->middleware('throttle:6,1')->name('dashboard.commercial.otp.send');
+
+    Route::post('/dashboard/aval-comercial/otp/verificar', function (Request $request) {
+        $validated = $request->validate([
+            'canal' => ['required', 'in:email,whatsapp'],
+            'codigo' => ['required', 'digits:6'],
+        ]);
+
+        $user = $request->user();
+        $canal = $validated['canal'];
+        $cacheKey = "balotix:otp:{$canal}:user:{$user->id}";
+        $payload = Cache::get($cacheKey);
+
+        if (!$payload) {
+            return response()->json(['message' => 'El código OTP expiró o no existe. Solicita uno nuevo.'], 422);
+        }
+
+        if ((int) ($payload['intentos'] ?? 0) >= 5) {
+            Cache::forget($cacheKey);
+            return response()->json(['message' => 'Superaste el límite de intentos. Solicita un nuevo código.'], 429);
+        }
+
+        if (!Hash::check($validated['codigo'], (string) $payload['hash'])) {
+            $payload['intentos'] = (int) ($payload['intentos'] ?? 0) + 1;
+            Cache::put($cacheKey, $payload, now()->addMinutes(15));
+
+            return response()->json(['message' => 'Código OTP incorrecto.'], 422);
+        }
+
+        Cache::forget($cacheKey);
+
+        if ($canal === 'email') {
+            $user->forceFill(['commercial_email_verified_at' => now()])->save();
+        } else {
+            $user->forceFill(['commercial_whatsapp_verified_at' => now()])->save();
+        }
+
+        $ambosVerificados = !is_null($user->commercial_email_verified_at)
+            && !is_null($user->commercial_whatsapp_verified_at);
+
+        if ($ambosVerificados && ($user->commercial_approval_status ?? null) === 'verificando_contacto') {
+            $user->forceFill(['commercial_approval_status' => 'pendiente_revision'])->save();
+        }
+
+        return response()->json([
+            'ok' => true,
+            'canal' => $canal,
+            'email_verificado_otp' => !is_null($user->commercial_email_verified_at),
+            'whatsapp_verificado_otp' => !is_null($user->commercial_whatsapp_verified_at),
+            'estado' => $user->commercial_approval_status ?? 'verificando_contacto',
+        ]);
+    })->middleware('throttle:15,1')->name('dashboard.commercial.otp.verify');
 
     Route::post('/dashboard/paquetes/solicitar-manual', function (Request $request) use (
         $obtenerTarifas,
@@ -224,6 +465,7 @@ Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas,
     ) {
         $tarifas = $obtenerTarifas();
         $validated = $request->validate([
+            'paquete' => ['nullable', 'string', 'max:40'],
             'modalidad' => ['nullable', 'string', 'max:40'],
             'salas' => ['nullable', 'integer', 'min:1', 'max:20'],
             'rondas' => ['nullable', 'integer', 'min:1', 'max:99'],
@@ -263,6 +505,7 @@ Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas,
                     'room_id' => $salaPendienteDuplicada->id,
                     'sala_nombre' => $salaPendienteDuplicada->name,
                     'sala_codigo' => $salaPendienteDuplicada->code,
+                    'paquete' => $cfg['paquete'],
                     'referencia' => $salaPendienteDuplicada->payment_reference ?: ('ORD-' . $salaPendienteDuplicada->id),
                     'monto' => (int) round((float) $salaPendienteDuplicada->calculated_price),
                     'moneda' => 'COP',
@@ -274,7 +517,7 @@ Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas,
         $reference = 'ORD-' . now()->format('YmdHis') . '-' . strtoupper(Str::random(5));
 
         $room = BingoRoom::create([
-            'name' => $validated['nombre_sala'] ?? ('Sala ' . ($cfg['modalidad'] === 'mensual' ? 'Plan Mensual' : 'Evento') . ' — ' . $user->name),
+            'name' => $validated['nombre_sala'] ?? ('Sala ' . $cfg['paquete_nombre'] . ' — ' . $user->name),
             'created_by' => $user->id,
             'admin_id' => $user->id,
             'billing_type' => 'paid',
@@ -300,6 +543,7 @@ Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas,
                 'room_id' => $room->id,
                 'sala_nombre' => $room->name,
                 'sala_codigo' => $room->code,
+                'paquete' => $cfg['paquete'],
                 'referencia' => $reference,
                 'monto' => (int) $monto,
                 'moneda' => 'COP',

@@ -10,17 +10,18 @@ const props = defineProps({
     tarifas: {
         type: Object,
         default: () => ({
-            precio_base: 10000,
-            salas_incluidas: 1,
-            rondas_incluidas: 1,
-            cartones_incluidos: 10,
             max_cartones_escala: 5000,
-            precio_sala_extra: 15000,
-            precio_ronda_extra: 4000,
-            precio_bloque_cartones: 10000,
-            precio_dia_extra: 5000,
-            precio_plan_mensual: 150000,
             pesos_por_punto: 100,
+            paquete_default: 'familiar',
+            paquetes: {},
+            bolsa: {
+                recarga_minima: 20000,
+                precio_apertura_sala: 15000,
+                precio_ronda_extra: 12000,
+                precio_carton_fijo: 450,
+                escala_puntos: 0.25,
+                pesos_por_punto_comercial: 4000,
+            },
         }),
     },
     puedeUsarDemo: {
@@ -48,7 +49,7 @@ const props = defineProps({
     canalesRecaudo: {
         type: Object,
         default: () => ({
-            titular: 'Titular de la Cuenta',
+            titular: 'Fernando Alexander Carrillo Leon',
             davivienda: {
                 tipo: 'Cuenta de Ahorros',
                 numero: '4884 4140 9684',
@@ -62,6 +63,15 @@ const props = defineProps({
             bre_b: {
                 llave: '3112819811',
             },
+        }),
+    },
+    avalComercial: {
+        type: Object,
+        default: () => ({
+            estado: 'no_solicitado',
+            saldo_bolsa: 0,
+            email_verificado_otp: false,
+            whatsapp_verificado_otp: false,
         }),
     },
 });
@@ -81,6 +91,37 @@ const mostrarConfigurador = ref(false);
 const procesandoPago = ref(false);
 const ordenRecaudoActiva = ref(null);
 const PAQUETE_PENDIENTE_KEY = 'balotix_paquete_pendiente';
+
+// Estado y formulario de Aval Comercial (Persona Natural / Promotor)
+const mostrarModalAval = ref(false);
+const enviandoAval = ref(false);
+const enviandoOtp = ref({ email: false, whatsapp: false });
+const verificandoOtp = ref({ email: false, whatsapp: false });
+const codigoOtpEmail = ref('');
+const codigoOtpWhatsapp = ref('');
+const archivoCedula = ref(null);
+
+const formAval = ref({
+    nombre_responsable: user.value.name || '',
+    numero_cedula: '',
+    ciudad_departamento: '',
+    correo_contacto: user.value.email || '',
+    whatsapp_contacto: '',
+    canal_convocatoria: '',
+    frecuencia_estimada: 'Semanal (1 a 3 jornadas)',
+    acepta_reglas_bolsa: false,
+});
+
+const estadoAvalLabel = computed(() => {
+    const mapa = {
+        no_solicitado: 'Sin Aval Comercial',
+        verificando_contacto: 'Verificando Correo y WhatsApp',
+        pendiente_revision: 'Pendiente de Revisión',
+        aprobado_comercial: 'Comercial Avalado · Bolsa Habilitada',
+        rechazado: 'Aval No Aprobado',
+    };
+    return mapa[props.avalComercial?.estado] || 'Sin Aval Comercial';
+});
 
 const formatoCOP = (valor) => {
     return new Intl.NumberFormat('es-CO', {
@@ -107,6 +148,107 @@ const copiarTexto = async (texto, etiqueta = 'Dato') => {
     }
 };
 
+const onSeleccionarCedula = (event) => {
+    const file = event?.target?.files?.[0] || null;
+    archivoCedula.value = file;
+};
+
+const enviarSolicitudAval = async () => {
+    if (enviandoAval.value) return;
+
+    if (!archivoCedula.value) {
+        Swal.fire('Documento requerido', 'Adjunta una foto o PDF legible de tu cédula de ciudadanía.', 'warning');
+        return;
+    }
+
+    if (!formAval.value.acepta_reglas_bolsa) {
+        Swal.fire('Confirmación requerida', 'Debes aceptar las reglas de la Bolsa de Dinero comercial.', 'warning');
+        return;
+    }
+
+    enviandoAval.value = true;
+    try {
+        const payload = new FormData();
+        payload.append('nombre_responsable', formAval.value.nombre_responsable);
+        payload.append('numero_cedula', formAval.value.numero_cedula);
+        payload.append('ciudad_departamento', formAval.value.ciudad_departamento);
+        payload.append('correo_contacto', formAval.value.correo_contacto);
+        payload.append('whatsapp_contacto', formAval.value.whatsapp_contacto);
+        payload.append('canal_convocatoria', formAval.value.canal_convocatoria || '');
+        payload.append('frecuencia_estimada', formAval.value.frecuencia_estimada);
+        payload.append('acepta_reglas_bolsa', formAval.value.acepta_reglas_bolsa ? '1' : '0');
+        payload.append('soporte_cedula', archivoCedula.value);
+
+        const { data } = await axios.post('/dashboard/aval-comercial/solicitar', payload, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+
+        Swal.fire('Solicitud registrada', data.message || 'Ahora confirma tu correo y WhatsApp con los códigos OTP.', 'success');
+        router.reload({ only: ['avalComercial'] });
+    } catch (err) {
+        const errors = err?.response?.data?.errors;
+        const firstError = errors ? Object.values(errors).flat()[0] : null;
+        Swal.fire('Atención', firstError || err?.response?.data?.message || 'No se pudo registrar la solicitud.', 'error');
+    } finally {
+        enviandoAval.value = false;
+    }
+};
+
+const enviarCodigoOtp = async (canal) => {
+    if (enviandoOtp.value[canal]) return;
+    enviandoOtp.value[canal] = true;
+
+    try {
+        const destino = canal === 'email' ? formAval.value.correo_contacto : formAval.value.whatsapp_contacto;
+        const { data } = await axios.post('/dashboard/aval-comercial/otp/enviar', { canal, destino });
+
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'info',
+            title: data.message || `Código OTP enviado (${canal})`,
+            showConfirmButton: false,
+            timer: 2200,
+        });
+    } catch (err) {
+        Swal.fire('Atención', err?.response?.data?.message || 'No se pudo enviar el código OTP.', 'error');
+    } finally {
+        enviandoOtp.value[canal] = false;
+    }
+};
+
+const verificarCodigoOtp = async (canal) => {
+    if (verificandoOtp.value[canal]) return;
+    const codigo = canal === 'email' ? codigoOtpEmail.value.trim() : codigoOtpWhatsapp.value.trim();
+
+    if (!/^\d{6}$/.test(codigo)) {
+        Swal.fire('Código inválido', 'Ingresa el código numérico de 6 dígitos.', 'warning');
+        return;
+    }
+
+    verificandoOtp.value[canal] = true;
+    try {
+        const { data } = await axios.post('/dashboard/aval-comercial/otp/verificar', { canal, codigo });
+        if (canal === 'email') codigoOtpEmail.value = '';
+        if (canal === 'whatsapp') codigoOtpWhatsapp.value = '';
+
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'success',
+            title: canal === 'email' ? 'Correo confirmado' : 'WhatsApp confirmado',
+            showConfirmButton: false,
+            timer: 1800,
+        });
+
+        router.reload({ only: ['avalComercial'] });
+    } catch (err) {
+        Swal.fire('Atención', err?.response?.data?.message || 'Código OTP incorrecto o vencido.', 'error');
+    } finally {
+        verificandoOtp.value[canal] = false;
+    }
+};
+
 const solicitarOrdenManual = async (paquete) => {
     if (procesandoPago.value || !paquete) return;
     procesandoPago.value = true;
@@ -114,7 +256,7 @@ const solicitarOrdenManual = async (paquete) => {
     try {
         const { data } = await axios.post('/dashboard/paquetes/solicitar-manual', paquete);
         ordenRecaudoActiva.value = data.orden;
-        router.reload({ only: ['salasOrganizador', 'planActivo', 'statsSuperAdmin'] });
+        router.reload({ only: ['salasOrganizador', 'planActivo', 'statsSuperAdmin', 'avalComercial'] });
     } catch (err) {
         const msg = err?.response?.data?.message || 'No se pudo generar la orden de recaudo directo.';
         Swal.fire('Atención', msg, 'error');
@@ -198,7 +340,7 @@ const eliminarSalaPendiente = async (sala) => {
             timer: 1800,
         });
 
-        router.reload({ only: ['salasOrganizador', 'planActivo', 'statsSuperAdmin'] });
+        router.reload({ only: ['salasOrganizador', 'planActivo', 'statsSuperAdmin', 'avalComercial'] });
     } catch (err) {
         const msg = err?.response?.data?.message || 'No se pudo eliminar la sala pendiente de pago.';
         Swal.fire('Atención', msg, 'error');
@@ -206,7 +348,6 @@ const eliminarSalaPendiente = async (sala) => {
         eliminandoSalaId.value = null;
     }
 };
-
 </script>
 
 <template>
@@ -230,6 +371,12 @@ const eliminarSalaPendiente = async (sala) => {
                 </div>
 
                 <div class="flex items-center gap-2.5">
+                    <button v-if="!esSuperAdmin" type="button" @click="mostrarModalAval = true"
+                        class="rounded-xl border border-amber-400/45 bg-amber-500/15 px-3.5 py-2 text-xs sm:text-sm font-bold text-amber-200 hover:bg-amber-500/25 transition">
+                        {{ avalComercial?.estado === 'aprobado_comercial' ? 'Bolsa y Aval' : 'Solicitar Aval Comercial'
+                        }}
+                    </button>
+
                     <button v-if="!esSuperAdmin" type="button" @click="mostrarConfigurador = true"
                         class="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-[0_0_20px_rgba(59,130,246,0.4)] hover:from-blue-500 hover:to-indigo-500 transition">
                         + Adquirir Paquete / Demo
@@ -253,7 +400,7 @@ const eliminarSalaPendiente = async (sala) => {
                         <div class="mt-2 text-2xl font-extrabold text-emerald-400">
                             {{ formatoCOP(statsSuperAdmin.ingresos_mes) }}
                         </div>
-                        <div class="mt-1.5 text-[11px] text-slate-400">Paquetes por evento y planes mensuales</div>
+                        <div class="mt-1.5 text-[11px] text-slate-400">Paquetes por evento y bolsa comercial</div>
                     </div>
 
                     <div
@@ -262,7 +409,7 @@ const eliminarSalaPendiente = async (sala) => {
                         <div class="mt-2 text-2xl font-extrabold text-white">
                             {{ statsSuperAdmin.organizadores_activos }}
                         </div>
-                        <div class="mt-1.5 text-[11px] text-slate-400">Cuentas B2B creadas en plataforma</div>
+                        <div class="mt-1.5 text-[11px] text-slate-400">Cuentas B2B y promotores en plataforma</div>
                     </div>
 
                     <div
@@ -297,7 +444,7 @@ const eliminarSalaPendiente = async (sala) => {
                                 Organizadores y Usuarios
                             </div>
                             <p class="mt-1.5 text-xs text-slate-300/90 leading-relaxed">
-                                Crea cuentas B2B, asigna accesos y controla estados activos.
+                                Crea cuentas, revisa avales comerciales y controla estados activos.
                             </p>
                         </Link>
 
@@ -381,39 +528,85 @@ const eliminarSalaPendiente = async (sala) => {
 
             <!-- VISTA 2: ORGANIZADOR -->
             <template v-else>
-                <div
-                    class="rounded-2xl border border-blue-500/40 bg-gradient-to-r from-[#0B101D]/95 via-[#101930]/95 to-[#0B101D]/95 p-6 backdrop-blur-xl ring-1 ring-inset ring-blue-400/20 shadow-[0_0_32px_-5px_rgba(59,130,246,0.32)]">
-                    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+                    <div
+                        class="lg:col-span-2 rounded-2xl border border-blue-500/40 bg-gradient-to-r from-[#0B101D]/95 via-[#101930]/95 to-[#0B101D]/95 p-6 backdrop-blur-xl ring-1 ring-inset ring-blue-400/20 shadow-[0_0_32px_-5px_rgba(59,130,246,0.32)]">
+                        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                            <div>
+                                <span
+                                    class="inline-block rounded-full bg-blue-500/15 border border-blue-400/40 px-3 py-0.5 text-[11px] font-semibold text-blue-300 mb-2">
+                                    Estado de tu Cuenta
+                                </span>
+                                <h3 class="text-lg font-bold text-white">
+                                    {{ planActivo ? `Plan Activo: ${planActivo.nombre}` : 'Aún no tienes un paquete de salas activo' }}
+                                </h3>
+                                <p class="mt-1 text-xs sm:text-sm text-slate-300">
+                                    <template v-if="planActivo">
+                                        Cupo disponible: <strong>{{ planActivo.salas_disponibles }} salas</strong> ·
+                                        Hasta
+                                        <strong>{{ planActivo.cartones_max }} cartones</strong> por evento.
+                                    </template>
+                                    <template v-else>
+                                        Activa tu <strong>Demo Técnica Gratuita</strong> o elige un paquete
+                                        (<em>Familiar y Amigos</em>, <em>Empresas, Colegios y Oficinas</em> o
+                                        <em>Pequeños Eventos con Recaudo</em>) con recaudo directo.
+                                    </template>
+                                </p>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-3">
+                                <button v-if="!planActivo && puedeUsarDemo" type="button"
+                                    @click="mostrarConfigurador = true"
+                                    class="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-4 py-2.5 text-xs sm:text-sm font-bold text-emerald-300 shadow-[0_0_18px_rgba(16,185,129,0.2)] hover:bg-emerald-500/25 transition">
+                                    Probar Demo Gratis
+                                </button>
+
+                                <button type="button" :disabled="procesandoPago" @click="mostrarConfigurador = true"
+                                    class="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 transition shadow-[0_0_20px_rgba(59,130,246,0.4)]">
+                                    {{ procesandoPago ? 'Generando orden...' : (planActivo ? 'Ampliar Cupo' :
+                                    'Configurar Paquete') }}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div
+                        class="rounded-2xl border border-amber-500/35 bg-[#0B101D]/95 p-6 backdrop-blur-xl ring-1 ring-inset ring-amber-400/15 shadow-[0_0_28px_-6px_rgba(245,158,11,0.2)] flex flex-col justify-between">
                         <div>
-                            <span
-                                class="inline-block rounded-full bg-blue-500/15 border border-blue-400/40 px-3 py-0.5 text-[11px] font-semibold text-blue-300 mb-2">
-                                Estado de tu Cuenta
-                            </span>
-                            <h3 class="text-lg font-bold text-white">
-                                {{ planActivo ? `Plan Activo: ${planActivo.nombre}` : 'Aún no tienes un paquete de salas activo' }}
-                            </h3>
-                            <p class="mt-1 text-xs sm:text-sm text-slate-300">
-                                <template v-if="planActivo">
-                                    Cupo disponible: <strong>{{ planActivo.salas_disponibles }} salas</strong> · Hasta
-                                    <strong>{{ planActivo.cartones_max }} cartones</strong> por evento.
+                            <div class="flex items-center justify-between gap-2">
+                                <span
+                                    class="inline-block rounded-full bg-amber-500/15 border border-amber-400/40 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                                    {{ estadoAvalLabel }}
+                                </span>
+                                <span class="text-xs font-extrabold text-emerald-400">
+                                    Bolsa: {{ formatoCOP(avalComercial?.saldo_bolsa || 0) }}
+                                </span>
+                            </div>
+
+                            <h4 class="mt-3 text-sm font-bold text-white">Perfil Comercial y Bolsa de Dinero</h4>
+                            <p class="mt-1 text-xs text-slate-300 leading-relaxed">
+                                <template v-if="avalComercial?.estado === 'aprobado_comercial'">
+                                    Cuotas fijas: <strong>{{ formatoCOP(tarifas?.bolsa?.precio_apertura_sala || 15000)
+                                        }}</strong> sala (Ronda 1),
+                                    <strong>{{ formatoCOP(tarifas?.bolsa?.precio_ronda_extra || 12000) }}</strong> ronda
+                                    extra y
+                                    <strong>{{ formatoCOP(tarifas?.bolsa?.precio_carton_fijo || 450) }}</strong>/cartón
+                                    fijo.
                                 </template>
                                 <template v-else>
-                                    Activa tu <strong>Demo Técnica Gratuita (1 sala · 4 cartones)</strong> o arma un
-                                    paquete a la medida de tu evento con recaudo directo.
+                                    Mientras validamos tu aval comercial (cédula + OTP correo/WhatsApp), puedes operar
+                                    con los paquetes estándar sin interrupciones.
                                 </template>
                             </p>
                         </div>
 
-                        <div class="flex flex-wrap items-center gap-3">
-                            <button v-if="!planActivo && puedeUsarDemo" type="button"
-                                @click="mostrarConfigurador = true"
-                                class="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-4 py-2.5 text-xs sm:text-sm font-bold text-emerald-300 shadow-[0_0_18px_rgba(16,185,129,0.2)] hover:bg-emerald-500/25 transition">
-                                Probar Demo Gratis
-                            </button>
-
-                            <button type="button" :disabled="procesandoPago" @click="mostrarConfigurador = true"
-                                class="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 transition shadow-[0_0_20px_rgba(59,130,246,0.4)]">
-                                {{ procesandoPago ? 'Generando orden...' : (planActivo ? 'Ampliar Cupo' : 'Configurar Paquete') }}
+                        <div class="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between">
+                            <span class="text-[11px] text-slate-400">
+                                Recargas desde {{ formatoCOP(tarifas?.bolsa?.recarga_minima || 20000) }}
+                            </span>
+                            <button type="button" @click="mostrarModalAval = true"
+                                class="rounded-lg bg-amber-500/20 border border-amber-400/40 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/30 transition">
+                                {{ avalComercial?.estado === 'aprobado_comercial' ? 'Ver Reglas' : 'Gestionar Aval' }}
                             </button>
                         </div>
                     </div>
@@ -492,6 +685,156 @@ const eliminarSalaPendiente = async (sala) => {
             class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm overflow-y-auto">
             <BingoConfiguratorModal :tarifas="tarifas" :puede-usar-demo="puedeUsarDemo"
                 @continuar="manejarContinuarConfiguracion" @close="mostrarConfigurador = false" />
+        </div>
+
+        <!-- Modal Aval Comercial y Verificación OTP -->
+        <div v-if="mostrarModalAval"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm overflow-y-auto">
+            <div
+                class="w-full max-w-2xl rounded-2xl border border-amber-500/40 bg-[#0B101D] p-6 text-slate-100 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+                <div class="flex items-start justify-between border-b border-slate-800 pb-3.5">
+                    <div>
+                        <span
+                            class="inline-block rounded-full bg-amber-500/15 border border-amber-400/40 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                            {{ estadoAvalLabel }}
+                        </span>
+                        <h3 class="mt-1.5 text-lg font-extrabold text-white">
+                            Aval Comercial para Bolsa de Dinero
+                        </h3>
+                        <p class="text-xs text-slate-400">
+                            Validación de persona natural/promotor (cédula + OTP correo/WhatsApp). Mientras se revisa,
+                            puedes
+                            usar los paquetes estándar sin demoras.
+                        </p>
+                    </div>
+                    <button type="button" @click="mostrarModalAval = false"
+                        class="text-slate-400 hover:text-white text-lg">✕</button>
+                </div>
+
+                <!-- Verificación OTP de correo y WhatsApp -->
+                <div
+                    class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-[#070B14]/80 p-4 text-xs">
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-white">OTP Correo Electrónico</span>
+                            <span :class="avalComercial?.email_verificado_otp ? 'text-emerald-400' : 'text-amber-300'"
+                                class="text-[11px] font-semibold">
+                                {{ avalComercial?.email_verificado_otp ? 'Verificado' : 'Pendiente' }}
+                            </span>
+                        </div>
+                        <div class="flex gap-2">
+                            <input v-model="codigoOtpEmail" type="text" maxlength="6" placeholder="Código 6 dígitos"
+                                class="w-full rounded-lg border border-slate-700 bg-[#0E1526] px-2.5 py-1.5 text-xs text-white" />
+                            <button type="button" :disabled="enviandoOtp.email" @click="enviarCodigoOtp('email')"
+                                class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-blue-200 hover:bg-slate-700">
+                                {{ enviandoOtp.email ? '...' : 'Enviar' }}
+                            </button>
+                            <button type="button" :disabled="verificandoOtp.email" @click="verificarCodigoOtp('email')"
+                                class="rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-500">
+                                {{ verificandoOtp.email ? '...' : 'Validar' }}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-white">OTP WhatsApp</span>
+                            <span
+                                :class="avalComercial?.whatsapp_verificado_otp ? 'text-emerald-400' : 'text-amber-300'"
+                                class="text-[11px] font-semibold">
+                                {{ avalComercial?.whatsapp_verificado_otp ? 'Verificado' : 'Pendiente' }}
+                            </span>
+                        </div>
+                        <div class="flex gap-2">
+                            <input v-model="codigoOtpWhatsapp" type="text" maxlength="6" placeholder="Código 6 dígitos"
+                                class="w-full rounded-lg border border-slate-700 bg-[#0E1526] px-2.5 py-1.5 text-xs text-white" />
+                            <button type="button" :disabled="enviandoOtp.whatsapp" @click="enviarCodigoOtp('whatsapp')"
+                                class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-blue-200 hover:bg-slate-700">
+                                {{ enviandoOtp.whatsapp ? '...' : 'Enviar' }}
+                            </button>
+                            <button type="button" :disabled="verificandoOtp.whatsapp"
+                                @click="verificarCodigoOtp('whatsapp')"
+                                class="rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-500">
+                                {{ verificandoOtp.whatsapp ? '...' : 'Validar' }}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Formulario simplificado de aval -->
+                <form @submit.prevent="enviarSolicitudAval" class="space-y-3.5 text-xs">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-slate-300 mb-1">Nombres y apellidos del responsable</label>
+                            <input v-model="formAval.nombre_responsable" type="text" required
+                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-white" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-300 mb-1">Número de cédula (CC)</label>
+                            <input v-model="formAval.numero_cedula" type="text" required
+                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-white" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-300 mb-1">Ciudad / Departamento</label>
+                            <input v-model="formAval.ciudad_departamento" type="text" required
+                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-white" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-300 mb-1">Frecuencia estimada de bingos</label>
+                            <input v-model="formAval.frecuencia_estimada" type="text" required
+                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-white" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-300 mb-1">Correo de contacto</label>
+                            <input v-model="formAval.correo_contacto" type="email" required
+                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-white" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-300 mb-1">WhatsApp de contacto</label>
+                            <input v-model="formAval.whatsapp_contacto" type="text" required
+                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-white" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-300 mb-1">Canal o grupo de convocatoria (opcional)</label>
+                            <input v-model="formAval.canal_convocatoria" type="text"
+                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-white" />
+                        </div>
+                        <div>
+                            <label class="block text-slate-300 mb-1">Soporte de cédula (PDF, JPG, PNG · máx 5
+                                MB)</label>
+                            <input type="file" accept=".pdf,.jpg,.jpeg,.png" @change="onSeleccionarCedula"
+                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-1.5 text-slate-300" />
+                        </div>
+                    </div>
+
+                    <label
+                        class="flex items-start gap-2.5 rounded-xl border border-slate-800 bg-[#070B14]/70 p-3 text-slate-300">
+                        <input v-model="formAval.acepta_reglas_bolsa" type="checkbox"
+                            class="mt-0.5 rounded border-slate-600" />
+                        <span>
+                            Acepto las reglas de la Bolsa de Dinero comercial: recargas desde <strong>$20.000
+                                COP</strong>,
+                            apertura fija de sala (Ronda 1) a <strong>$15.000 COP</strong>, ronda extra a
+                            <strong>$12.000
+                                COP</strong>,
+                            cartón asignado a <strong>$450 COP</strong> fijos sin descuento por volumen y escala de
+                            puntos
+                            comercial (0,25x).
+                        </span>
+                    </label>
+
+                    <div class="flex justify-end gap-2.5 pt-2 border-t border-slate-800">
+                        <button type="button" @click="mostrarModalAval = false"
+                            class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700">
+                            Cerrar
+                        </button>
+                        <button type="submit" :disabled="enviandoAval"
+                            class="rounded-xl bg-amber-500 px-5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition">
+                            {{ enviandoAval ? 'Guardando...' : 'Guardar Solicitud de Aval' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
 
         <!-- Modal de Instrucciones de Recaudo Directo -->

@@ -5,20 +5,62 @@ const props = defineProps({
     tarifas: {
         type: Object,
         default: () => ({
-            precio_base: 10000,
-            salas_incluidas: 1,
-            rondas_incluidas: 1,
-            cartones_incluidos: 10,
             max_cartones_escala: 5000,
-            precio_sala_extra: 15000,
-            precio_ronda_extra: 4000,
-            precio_bloque_cartones: 10000,
-            precio_dia_extra: 5000,
-            precio_plan_mensual: 150000,
-            max_rondas_por_sala: 5,
-            max_dias_vigencia: 3,
-            max_addon_renewals: 1,
-            live_addon_surcharge_percent: 45,
+            pesos_por_punto: 100,
+            paquete_default: 'familiar',
+            paquetes: {
+                familiar: {
+                    codigo: 'familiar',
+                    nombre: 'Familiar y Amigos',
+                    precio_base: 10000,
+                    salas_incluidas: 1,
+                    rondas_incluidas: 1,
+                    cartones_incluidos: 15,
+                    max_salas: 1,
+                    max_rondas: 1,
+                    max_cartones: 15,
+                    dias_incluidos: 1,
+                    max_dias: 1,
+                    precio_ronda_extra: 0,
+                    precio_bloque_cartones: 0,
+                    tamano_bloque_cartones: 10,
+                    precio_dia_extra: 0,
+                },
+                empresas: {
+                    codigo: 'empresas',
+                    nombre: 'Empresas, Colegios y Oficinas',
+                    precio_base: 30000,
+                    salas_incluidas: 1,
+                    rondas_incluidas: 1,
+                    cartones_incluidos: 40,
+                    max_salas: 1,
+                    max_rondas: 3,
+                    max_cartones: 50,
+                    dias_incluidos: 1,
+                    max_dias: 1,
+                    precio_ronda_extra: 10000,
+                    precio_bloque_cartones: 5000,
+                    tamano_bloque_cartones: 10,
+                    precio_dia_extra: 0,
+                },
+                eventos: {
+                    codigo: 'eventos',
+                    nombre: 'Pequeños Eventos con Recaudo',
+                    precio_base: 80000,
+                    salas_incluidas: 1,
+                    rondas_incluidas: 1,
+                    cartones_incluidos: 100,
+                    max_salas: 1,
+                    max_rondas: 5,
+                    max_cartones: 5000,
+                    dias_incluidos: 1,
+                    max_dias: 1,
+                    precio_ronda_extra: 35000,
+                    precio_bloque_cartones: 5000,
+                    tamano_bloque_cartones: 10,
+                    precio_dia_extra: 0,
+                },
+            },
             tutorial_video_url: '/videos/tutorial-organizador.mp4',
         }),
     },
@@ -30,20 +72,59 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'continuar', 'activarDemo']);
 
-const minSalas = computed(() => Math.max(1, Number(props.tarifas.salas_incluidas || 1)));
-const minRondas = computed(() => 1);
-const minCartones = computed(() => 10);
-const maxCartones = computed(() => Math.max(5000, Number(props.tarifas.max_cartones_escala || 5000)));
-const maxRondas = computed(() => Math.max(minRondas.value, Number(props.tarifas.max_rondas_por_sala || 5)));
-const maxDias = computed(() => Math.max(1, Number(props.tarifas.max_dias_vigencia || 3)));
+const paquetesDisponibles = computed(() => {
+    const raw = props.tarifas?.paquetes || {};
+    const orden = ['familiar', 'empresas', 'eventos'];
+    return orden
+        .map((key) => raw[key])
+        .filter(Boolean);
+});
 
-const precioBase = computed(() => Number(props.tarifas.precio_base) || 10000);
-const precioSalaExtra = computed(() => Number(props.tarifas.precio_sala_extra) || 15000);
-const precioRondaExtra = computed(() => Number(props.tarifas.precio_ronda_extra) || 4000);
-const precioBloqueCartones = computed(() =>
-    Number(props.tarifas.precio_bloque_cartones) || Number(props.tarifas.precio_carton_extra) || 10000
+const paqueteSeleccionadoCodigo = ref(props.tarifas?.paquete_default || 'familiar');
+
+const tierActual = computed(() => {
+    const raw = props.tarifas?.paquetes || {};
+    return raw[paqueteSeleccionadoCodigo.value]
+        || raw.familiar
+        || {
+        codigo: 'familiar',
+        nombre: 'Familiar y Amigos',
+        precio_base: 10000,
+        salas_incluidas: 1,
+        rondas_incluidas: 1,
+        cartones_incluidos: 15,
+        max_salas: 1,
+        max_rondas: 1,
+        max_cartones: 15,
+        dias_incluidos: 1,
+        max_dias: 1,
+        precio_ronda_extra: 0,
+        precio_bloque_cartones: 0,
+        tamano_bloque_cartones: 10,
+        precio_dia_extra: 0,
+    };
+});
+
+const minSalas = computed(() => Math.max(1, Number(tierActual.value.salas_incluidas || 1)));
+const minRondas = computed(() => Math.max(1, Number(tierActual.value.rondas_incluidas || 1)));
+const minCartones = computed(() => Math.max(10, Number(tierActual.value.cartones_incluidos || 15)));
+const maxCartones = computed(() =>
+    Math.max(
+        minCartones.value,
+        Math.min(
+            Number(props.tarifas?.max_cartones_escala || 5000),
+            Number(tierActual.value.max_cartones || minCartones.value)
+        )
+    )
 );
-const precioDiaExtra = computed(() => Number(props.tarifas.precio_dia_extra) || 5000);
+const maxRondas = computed(() => Math.max(minRondas.value, Number(tierActual.value.max_rondas || minRondas.value)));
+const maxDias = computed(() => Math.max(1, Number(tierActual.value.max_dias || 1)));
+const tamanoBloque = computed(() => Math.max(1, Number(tierActual.value.tamano_bloque_cartones || 10)));
+
+const precioBase = computed(() => Number(tierActual.value.precio_base) || 10000);
+const precioRondaExtra = computed(() => Number(tierActual.value.precio_ronda_extra) || 0);
+const precioBloqueCartones = computed(() => Number(tierActual.value.precio_bloque_cartones) || 0);
+const precioDiaExtra = computed(() => Number(tierActual.value.precio_dia_extra) || 0);
 
 const modalidad = ref('evento');
 const salas = ref(1);
@@ -51,7 +132,6 @@ const rondas = ref(1);
 const dias = ref(1);
 const mostrarTutorial = ref(false);
 
-// Selectores modulares: inicia en 10 cartones (Miles: 0, Centenas: 0, Decenas: 10)
 const miles = ref(0);
 const centenas = ref(0);
 const decenas = ref(10);
@@ -63,13 +143,16 @@ const opcionesDecenas = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90];
 
 const descomponerCartones = (total) => {
     const clamped = Math.min(maxCartones.value, Math.max(minCartones.value, total));
+    if (clamped >= 5000) {
+        return { miles: 5000, centenas: 0, decenas: 0 };
+    }
     const m = Math.floor(clamped / 1000) * 1000;
     const restoMiles = clamped - m;
     const c = Math.floor(restoMiles / 100) * 100;
     const d = Math.round((restoMiles - c) / 10) * 10;
 
     return {
-        miles: Math.min(maxCartones.value, m),
+        miles: Math.min(5000, m),
         centenas: Math.min(900, Math.max(0, c)),
         decenas: Math.min(90, Math.max(0, d)),
     };
@@ -93,8 +176,12 @@ const aplicarValorCartones = (nuevoTotal) => {
 
 watch(miles, (nuevoMiles) => {
     if (sincronizandoSelectores.value) return;
-    if (Number(nuevoMiles) >= maxCartones.value) {
-        aplicarValorCartones(maxCartones.value);
+    if (Number(nuevoMiles) >= 5000) {
+        sincronizandoSelectores.value = true;
+        miles.value = 5000;
+        centenas.value = 0;
+        decenas.value = 0;
+        sincronizandoSelectores.value = false;
         return;
     }
     const suma = (Number(nuevoMiles) || 0) + (Number(centenas.value) || 0) + (Number(decenas.value) || 0);
@@ -103,9 +190,27 @@ watch(miles, (nuevoMiles) => {
 
 watch([centenas, decenas], ([nuevaCentena, nuevaDecena]) => {
     if (sincronizandoSelectores.value) return;
+    if (Number(miles.value) >= 5000) {
+        sincronizandoSelectores.value = true;
+        centenas.value = 0;
+        decenas.value = 0;
+        sincronizandoSelectores.value = false;
+        return;
+    }
     const suma = (Number(miles.value) || 0) + (Number(nuevaCentena) || 0) + (Number(nuevaDecena) || 0);
     aplicarValorCartones(suma);
 });
+
+watch(
+    paqueteSeleccionadoCodigo,
+    () => {
+        salas.value = minSalas.value;
+        rondas.value = minRondas.value;
+        dias.value = Math.max(1, Number(tierActual.value.dias_incluidos || 1));
+        aplicarValorCartones(minCartones.value);
+    },
+    { immediate: true }
+);
 
 const cartones = computed(() => {
     const suma = (Number(miles.value) || 0) + (Number(centenas.value) || 0) + (Number(decenas.value) || 0);
@@ -113,51 +218,41 @@ const cartones = computed(() => {
     return Math.min(maxCartones.value, Math.max(minCartones.value, redondeado));
 });
 
-const tutorialUrl = computed(() => props.tarifas.tutorial_video_url || '/videos/tutorial-organizador.mp4');
+const tutorialUrl = computed(() => props.tarifas?.tutorial_video_url || '/videos/tutorial-organizador.mp4');
 
 const opcionesDias = computed(() => {
     const lista = [
         { value: 1, label: '1 día (24 horas desde el inicio)' },
-        { value: 2, label: `2 días (+${formatoCOP(precioDiaExtra.value)} pre-registro)` },
-        { value: 3, label: `3 días máx. (+${formatoCOP(precioDiaExtra.value * 2)} pre-registro)` },
+        { value: 2, label: `2 días (+${formatoCOP(precioDiaExtra.value)})` },
+        { value: 3, label: `3 días máx. (+${formatoCOP(precioDiaExtra.value * 2)})` },
     ];
     return lista.filter((item) => item.value <= maxDias.value);
 });
 
-const bloquesExtraCartones = computed(() =>
-    Math.max(0, Math.floor((cartones.value - minCartones.value) / 10))
-);
+const bloquesExtraCartones = computed(() => {
+    if (cartones.value <= minCartones.value || precioBloqueCartones.value <= 0) return 0;
+    return Math.ceil((cartones.value - minCartones.value) / tamanoBloque.value);
+});
 
 const desgloseAdicionales = computed(() => {
-    if (modalidad.value === 'mensual') {
-        return [];
-    }
-
     const items = [];
-    const extraSalas = Math.max(0, Number(salas.value) - minSalas.value);
     const extraRondas = Math.max(0, Number(rondas.value) - minRondas.value);
-    const extraDias = Math.max(0, Number(dias.value) - 1);
+    const extraDias = Math.max(0, Number(dias.value) - Math.max(1, Number(tierActual.value.dias_incluidos || 1)));
 
-    if (extraSalas > 0) {
-        items.push({
-            label: `+${extraSalas} sala(s) adicional(es)`,
-            valor: extraSalas * precioSalaExtra.value,
-        });
-    }
-    if (extraRondas > 0) {
+    if (extraRondas > 0 && precioRondaExtra.value > 0) {
         items.push({
             label: `+${extraRondas} ronda(s) adicional(es)`,
             valor: extraRondas * precioRondaExtra.value,
         });
     }
     if (bloquesExtraCartones.value > 0) {
-        const extraCartones = bloquesExtraCartones.value * 10;
+        const extraCartones = bloquesExtraCartones.value * tamanoBloque.value;
         items.push({
-            label: `+${extraCartones} cartones (${bloquesExtraCartones.value} bloque(s) de 10)`,
+            label: `+${extraCartones} cartones (${bloquesExtraCartones.value} bloque(s) de ${tamanoBloque.value})`,
             valor: bloquesExtraCartones.value * precioBloqueCartones.value,
         });
     }
-    if (extraDias > 0) {
+    if (extraDias > 0 && precioDiaExtra.value > 0) {
         items.push({
             label: `+${extraDias} día(s) extra de vigencia`,
             valor: extraDias * precioDiaExtra.value,
@@ -168,10 +263,6 @@ const desgloseAdicionales = computed(() => {
 });
 
 const totalCalculado = computed(() => {
-    if (modalidad.value === 'mensual') {
-        return Number(props.tarifas.precio_plan_mensual) || 150000;
-    }
-
     const sumaExtras = desgloseAdicionales.value.reduce((acc, item) => acc + item.valor, 0);
     return precioBase.value + sumaExtras;
 });
@@ -185,17 +276,18 @@ const formatoCOP = (valor) => {
 };
 
 const enviarConfiguracion = () => {
-    const safeSalas = Math.min(20, Math.max(minSalas.value, Number(salas.value) || minSalas.value));
+    const safeSalas = Math.min(Number(tierActual.value.max_salas || 1), Math.max(minSalas.value, Number(salas.value) || minSalas.value));
     const safeRondas = Math.min(maxRondas.value, Math.max(minRondas.value, Number(rondas.value) || minRondas.value));
     const safeCartones = cartones.value;
     const safeDias = Math.min(maxDias.value, Math.max(1, Number(dias.value) || 1));
 
     emit('continuar', {
+        paquete: tierActual.value.codigo,
         modalidad: modalidad.value,
-        salas: modalidad.value === 'mensual' ? 8 : safeSalas,
-        rondas: modalidad.value === 'mensual' ? 5 : safeRondas,
-        cartones: modalidad.value === 'mensual' ? 150 : safeCartones,
-        dias: modalidad.value === 'mensual' ? 30 : safeDias,
+        salas: safeSalas,
+        rondas: safeRondas,
+        cartones: safeCartones,
+        dias: safeDias,
         total: totalCalculado.value,
     });
 };
@@ -237,45 +329,41 @@ const enviarConfiguracion = () => {
                 </span>
             </button>
 
-            <!-- Selector de Modalidad (tamaño fijo blindado) -->
+            <!-- Selector de Paquete Estándar -->
             <div>
-                <label class="block text-xs font-medium text-slate-400 mb-2">Modalidad de servicio</label>
-                <div class="grid grid-cols-2 gap-2.5 w-full">
-                    <button type="button" @click="modalidad = 'evento'" :class="modalidad === 'evento'
-                        ? 'bg-blue-600 border-blue-500 text-white shadow-lg shadow-blue-600/20'
-                        : 'bg-[#111827] border-slate-800 text-slate-300 hover:border-slate-700'"
-                        class="w-full h-10 px-3 rounded-xl border text-sm font-semibold flex items-center justify-center whitespace-nowrap transition">
-                        Por Evento
-                    </button>
-                    <button type="button" @click="modalidad = 'mensual'" :class="modalidad === 'mensual'
-                        ? 'bg-blue-600 border-blue-500 text-white shadow-lg shadow-blue-600/20'
-                        : 'bg-[#111827] border-slate-800 text-slate-300 hover:border-slate-700'"
-                        class="w-full h-10 px-3 rounded-xl border text-sm font-semibold flex items-center justify-center whitespace-nowrap transition">
-                        Plan Mensual
+                <label class="block text-xs font-medium text-slate-400 mb-2">Paquete de evento</label>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full">
+                    <button v-for="tier in paquetesDisponibles" :key="tier.codigo" type="button"
+                        @click="paqueteSeleccionadoCodigo = tier.codigo" :class="paqueteSeleccionadoCodigo === tier.codigo
+                            ? 'bg-blue-600 border-blue-500 text-white shadow-lg shadow-blue-600/20'
+                            : 'bg-[#111827] border-slate-800 text-slate-300 hover:border-slate-700'"
+                        class="w-full py-2.5 px-2.5 rounded-xl border text-left transition flex flex-col justify-between">
+                        <span class="text-xs font-bold leading-tight">{{ tier.nombre }}</span>
+                        <span class="text-[11px] font-mono mt-1 opacity-90">{{ formatoCOP(tier.precio_base) }}</span>
                     </button>
                 </div>
             </div>
 
-            <!-- Opciones Por Evento -->
-            <div v-if="modalidad === 'evento'" class="space-y-3.5">
+            <!-- Opciones del Paquete -->
+            <div class="space-y-3.5">
                 <div>
                     <div class="flex justify-between text-xs mb-1">
-                        <span class="text-slate-300">Salas simultáneas</span>
-                        <span class="text-slate-500">Mín. {{ minSalas }} ({{ formatoCOP(precioSalaExtra) }}
-                            extra)</span>
+                        <span class="text-slate-300">Salas incluidas</span>
+                        <span class="text-slate-400">{{ minSalas }} sala fija</span>
                     </div>
-                    <input v-model.number="salas" type="number" :min="minSalas" max="20"
-                        class="w-full bg-[#111827] border border-slate-800 rounded-xl px-4 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+                    <input :value="salas" type="number" disabled
+                        class="w-full bg-[#111827]/70 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-300 cursor-not-allowed" />
                 </div>
 
                 <div>
                     <div class="flex justify-between text-xs mb-1">
                         <span class="text-slate-300">Rondas por sala</span>
-                        <span class="text-slate-500">Mín. {{ minRondas }} · Máx. {{ maxRondas }} ({{
-                            formatoCOP(precioRondaExtra) }} c/u)</span>
+                        <span class="text-slate-400">Mín. {{ minRondas }} · Máx. {{ maxRondas }} ({{
+                            formatoCOP(precioRondaExtra) }} extra)</span>
                     </div>
                     <input v-model.number="rondas" type="number" :min="minRondas" :max="maxRondas"
-                        class="w-full bg-[#111827] border border-slate-800 rounded-xl px-4 py-2 text-sm focus:border-blue-500 focus:outline-none" />
+                        :disabled="maxRondas <= minRondas"
+                        class="w-full bg-[#111827] border border-slate-800 rounded-xl px-4 py-2 text-sm disabled:opacity-60 focus:border-blue-500 focus:outline-none" />
                 </div>
 
                 <!-- Selector modular de cartones: Miles · Centenas · Decenas (múltiplos de 10) -->
@@ -293,9 +381,9 @@ const enviarConfiguracion = () => {
                     <div class="grid grid-cols-3 gap-2">
                         <div>
                             <label class="block text-[10px] text-slate-400 mb-1">Miles</label>
-                            <select v-model.number="miles"
-                                class="w-full bg-[#111827] border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white focus:border-blue-500 focus:outline-none">
-                                <option v-for="m in opcionesMiles" :key="m" :value="m">
+                            <select v-model.number="miles" :disabled="maxCartones <= minCartones"
+                                class="w-full bg-[#111827] border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white disabled:opacity-50 focus:border-blue-500 focus:outline-none">
+                                <option v-for="m in opcionesMiles" :key="m" :value="m" :disabled="m > maxCartones">
                                     {{ m.toLocaleString('es-CO') }}
                                 </option>
                             </select>
@@ -303,7 +391,7 @@ const enviarConfiguracion = () => {
 
                         <div>
                             <label class="block text-[10px] text-slate-400 mb-1">Centenas</label>
-                            <select v-model.number="centenas" :disabled="miles >= maxCartones"
+                            <select v-model.number="centenas" :disabled="miles >= 5000 || maxCartones <= minCartones"
                                 class="w-full bg-[#111827] border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white disabled:opacity-50 focus:border-blue-500 focus:outline-none">
                                 <option v-for="c in opcionesCentenas" :key="c" :value="c">
                                     {{ c }}
@@ -313,7 +401,7 @@ const enviarConfiguracion = () => {
 
                         <div>
                             <label class="block text-[10px] text-slate-400 mb-1">Decenas</label>
-                            <select v-model.number="decenas" :disabled="miles >= maxCartones"
+                            <select v-model.number="decenas" :disabled="miles >= 5000 || maxCartones <= minCartones"
                                 class="w-full bg-[#111827] border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white disabled:opacity-50 focus:border-blue-500 focus:outline-none">
                                 <option v-for="d in opcionesDecenas" :key="d" :value="d">
                                     {{ d }}
@@ -323,7 +411,8 @@ const enviarConfiguracion = () => {
                     </div>
 
                     <p class="mt-1 text-[10px] text-slate-400">
-                        Mín. {{ minCartones }} incluidos · Máx. {{ maxCartones }} · Cada +10 extra: {{
+                        Incluidos: {{ minCartones }} · Máx. del paquete: {{ maxCartones }} · Cada +{{ tamanoBloque }}
+                        extra: {{
                             formatoCOP(precioBloqueCartones) }}
                     </p>
                 </div>
@@ -331,69 +420,47 @@ const enviarConfiguracion = () => {
                 <div>
                     <div class="flex justify-between text-xs mb-1">
                         <label class="text-slate-300">Vigencia de la sala</label>
-                        <span class="text-slate-500">Máx. {{ maxDias }} días</span>
+                        <span class="text-slate-400">Máx. {{ maxDias }} día(s)</span>
                     </div>
-                    <select v-model.number="dias"
-                        class="w-full bg-[#111827] border border-slate-800 rounded-xl px-4 py-2 text-sm focus:border-blue-500 focus:outline-none">
+                    <select v-model.number="dias" :disabled="opcionesDias.length <= 1"
+                        class="w-full bg-[#111827] border border-slate-800 rounded-xl px-4 py-2 text-sm disabled:opacity-70 focus:border-blue-500 focus:outline-none">
                         <option v-for="op in opcionesDias" :key="op.value" :value="op.value">
                             {{ op.label }}
                         </option>
                     </select>
                 </div>
-
-                <!-- Aviso de política de ampliación (sin afectar botones superiores) -->
-                <div
-                    class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] text-amber-200 leading-snug">
-                    <strong class="text-amber-300">⚠️ Política de ampliación posterior:</strong>
-                    Cada sala admite <strong>máximo {{ tarifas.max_addon_renewals ?? 1 }} única ampliación</strong>
-                    después de creada,
-                    con un recargo operativo del <strong>+{{ tarifas.live_addon_surcharge_percent ?? 45 }}%</strong>.
-                    Contrata hoy tus
-                    rondas y cartones completos para asegurar la tarifa preferencial.
-                </div>
-            </div>
-
-            <!-- Opciones Plan Mensual -->
-            <div v-else class="bg-[#111827] border border-slate-800 rounded-xl p-4 space-y-2.5 text-sm text-slate-300">
-                <p class="font-semibold text-white">Ideal para organizadores frecuentes y streamers</p>
-                <ul class="space-y-1.5 text-xs text-slate-400">
-                    <li>✓ Hasta 8 salas al mes (24 h de vigencia c/u)</li>
-                    <li>✓ Hasta 5 rondas por cada sala</li>
-                    <li>✓ Hasta 150 cartones por sala incluidos</li>
-                    <li>✓ 30 días de acceso continuo con Estudio Flyer IA</li>
-                </ul>
             </div>
         </div>
 
         <!-- Columna Derecha: Resumen y Demo -->
         <div class="min-w-0 p-6 md:p-8 flex flex-col justify-between bg-[#0E1320]">
             <div>
-                <h3 class="text-lg font-bold mb-5">Resumen del Paquete</h3>
+                <h3 class="text-lg font-bold mb-1">Resumen del Paquete</h3>
+                <p class="text-xs text-blue-300 font-semibold mb-4">{{ tierActual.nombre }}</p>
 
                 <div class="space-y-2.5 text-sm border-b border-slate-800 pb-4">
                     <div class="flex justify-between">
-                        <span class="text-slate-400">Salas simultáneas</span>
-                        <span class="font-medium">{{ modalidad === 'mensual' ? 'Hasta 8 / mes' : salas }}</span>
+                        <span class="text-slate-400">Salas incluidas</span>
+                        <span class="font-medium">{{ salas }}</span>
                     </div>
                     <div class="flex justify-between">
                         <span class="text-slate-400">Rondas por sala</span>
-                        <span class="font-medium">{{ modalidad === 'mensual' ? 'Hasta 5 / sala' : rondas }}</span>
+                        <span class="font-medium">{{ rondas }} / {{ maxRondas }} máx.</span>
                     </div>
                     <div class="flex justify-between">
-                        <span class="text-slate-400">Cartones por sala</span>
-                        <span class="font-medium">{{ modalidad === 'mensual' ? 'Hasta 150 / sala' : cartones }}</span>
+                        <span class="text-slate-400">Cartones en sala</span>
+                        <span class="font-medium">{{ cartones }} / {{ maxCartones }} máx.</span>
                     </div>
                     <div class="flex justify-between">
                         <span class="text-slate-400">Duración</span>
-                        <span class="font-medium">{{ modalidad === 'mensual' ? '30 días' : `${dias} día(s)` }}</span>
+                        <span class="font-medium">{{ dias }} día(s)</span>
                     </div>
                 </div>
 
                 <!-- Desglose Transparente de Base y Adicionales -->
-                <div v-if="modalidad === 'evento'" class="py-3 border-b border-slate-800/80 space-y-1.5 text-xs">
+                <div class="py-3 border-b border-slate-800/80 space-y-1.5 text-xs">
                     <div class="flex justify-between gap-2 text-slate-300">
-                        <span>Paquete base ({{ minSalas }} sala · {{ minRondas }} ronda · {{ minCartones }}
-                            cart.)</span>
+                        <span>Base ({{ minSalas }} sala · {{ minRondas }} ronda · {{ minCartones }} cart.)</span>
                         <span class="font-mono shrink-0">{{ formatoCOP(precioBase) }}</span>
                     </div>
                     <div v-for="(extra, idx) in desgloseAdicionales" :key="idx"
@@ -417,8 +484,7 @@ const enviarConfiguracion = () => {
                     </div>
                     <p class="text-xs text-slate-300 leading-relaxed">
                         Prueba <strong>1 sala · 1 ronda · máx. 4 cartones</strong> para validar la experiencia en vivo
-                        antes de
-                        contratar.
+                        antes de contratar.
                     </p>
                     <button type="button" @click="$emit('activarDemo')"
                         class="text-xs font-semibold text-emerald-400 hover:text-emerald-300 underline">
@@ -469,15 +535,3 @@ const enviarConfiguracion = () => {
         </div>
     </div>
 </template>
-```[cite: 6, 7]
-
-### Próximos pasos para compilar y desplegar
-
-1. **En tu máquina local (`Herd`):**
-```powershell
-cd C:\Users\Admin\Herd\sites\balotix-v2
-npm run build
-git status
-git add resources/js/Components/BingoConfiguratorModal.vue public/build/manifest.json
-git commit -m "fix(configurator): sync miles, centenas and decenas with 5000 max cap"
-git push origin main
