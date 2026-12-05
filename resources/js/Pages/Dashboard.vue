@@ -49,16 +49,16 @@ const props = defineProps({
             titular: 'Titular de la Cuenta',
             davivienda: {
                 tipo: 'Cuenta de Ahorros',
-                numero: '000000000000',
+                numero: '4884 4140 9684',
             },
             nequi: {
-                numero: '3000000000',
+                numero: '3187200092',
             },
             daviplata: {
-                numero: '3000000000',
+                numero: '3112819811',
             },
             bre_b: {
-                llave: 'TU-LLAVE-BREB',
+                llave: '3112819811',
             },
         }),
     },

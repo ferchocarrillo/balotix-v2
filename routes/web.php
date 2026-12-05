@@ -40,16 +40,16 @@ $obtenerCanalesRecaudo = fn() => config('services.recaudo_directo', [
     'titular' => env('RECAUDO_TITULAR', 'Titular de la Cuenta'),
     'davivienda' => [
         'tipo' => env('RECAUDO_DAVIVIENDA_TIPO', 'Cuenta de Ahorros'),
-        'numero' => env('RECAUDO_DAVIVIENDA_NUMERO', '000000000000'),
+        'numero' => env('RECAUDO_DAVIVIENDA_NUMERO', '4884 4140 9684'),
     ],
     'nequi' => [
-        'numero' => env('RECAUDO_NEQUI_NUMERO', '3000000000'),
+        'numero' => env('RECAUDO_NEQUI_NUMERO', '3187200092'),
     ],
     'daviplata' => [
-        'numero' => env('RECAUDO_DAVIPLATA_NUMERO', '3000000000'),
+        'numero' => env('RECAUDO_DAVIPLATA_NUMERO', '3112819811'),
     ],
     'bre_b' => [
-        'llave' => env('RECAUDO_BRE_B_LLAVE', 'TU-LLAVE-BREB'),
+        'llave' => env('RECAUDO_BRE_B_LLAVE', '3112819811'),
     ],
 ]);
 
