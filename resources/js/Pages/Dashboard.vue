@@ -158,6 +158,53 @@ onMounted(async () => {
         window.sessionStorage.removeItem(PAQUETE_PENDIENTE_KEY);
     }
 });
+
+const eliminandoSalaId = ref(null);
+
+const eliminarSalaPendiente = async (sala) => {
+    if (!sala || sala.estado !== 'pending_payment' || eliminandoSalaId.value) return;
+
+    const confirmacion = await Swal.fire({
+        title: '¿Eliminar sala pendiente de pago?',
+        html: `Se eliminará la sala <strong>${sala.nombre}</strong> (<code>${sala.codigo}</code>) y su orden de recaudo pendiente. Esta acción no se puede deshacer.`,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#e11d48',
+        cancelButtonColor: '#334155',
+        confirmButtonText: 'Sí, eliminar sala',
+        cancelButtonText: 'Cancelar',
+        background: '#0B101D',
+        color: '#f1f5f9',
+    });
+
+    if (!confirmacion.isConfirmed) return;
+
+    eliminandoSalaId.value = sala.id;
+    try {
+        await axios.delete(`/dashboard/ordenes/sala/${sala.id}`);
+
+        if (ordenRecaudoActiva.value?.room_id === sala.id) {
+            ordenRecaudoActiva.value = null;
+        }
+
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'success',
+            title: 'Sala pendiente eliminada',
+            showConfirmButton: false,
+            timer: 1800,
+        });
+
+        router.reload({ only: ['salasOrganizador', 'planActivo', 'statsSuperAdmin'] });
+    } catch (err) {
+        const msg = err?.response?.data?.message || 'No se pudo eliminar la sala pendiente de pago.';
+        Swal.fire('Atención', msg, 'error');
+    } finally {
+        eliminandoSalaId.value = null;
+    }
+};
+
 </script>
 
 <template>
@@ -413,11 +460,19 @@ onMounted(async () => {
                             <div class="mt-5 pt-4 border-t border-slate-800/80 flex items-center justify-between gap-2">
                                 <span class="text-[11px] text-slate-400">Ronda {{ sala.ronda_actual }}</span>
 
-                                <button v-if="sala.estado === 'pending_payment'" type="button"
-                                    :disabled="procesandoPago" @click="verInstruccionesSalaPendiente(sala.id)"
-                                    class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition">
-                                    Ver Datos de Pago
-                                </button>
+                                <div v-if="sala.estado === 'pending_payment'" class="flex items-center gap-2">
+                                    <button type="button" :disabled="procesandoPago || eliminandoSalaId === sala.id"
+                                        @click="eliminarSalaPendiente(sala)"
+                                        class="rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50 transition">
+                                        {{ eliminandoSalaId === sala.id ? 'Eliminando...' : 'Eliminar' }}
+                                    </button>
+
+                                    <button type="button" :disabled="procesandoPago || eliminandoSalaId === sala.id"
+                                        @click="verInstruccionesSalaPendiente(sala.id)"
+                                        class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition">
+                                        Ver Datos de Pago
+                                    </button>
+                                </div>
 
                                 <Link v-else :href="`/organizador/salas/${sala.id}`"
                                     class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-[0_0_14px_rgba(59,130,246,0.4)] hover:bg-blue-500 transition">
