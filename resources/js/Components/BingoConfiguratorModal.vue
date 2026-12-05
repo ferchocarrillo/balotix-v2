@@ -55,10 +55,57 @@ const mostrarTutorial = ref(false);
 const miles = ref(0);
 const centenas = ref(0);
 const decenas = ref(10);
+const sincronizandoSelectores = ref(false);
 
 const opcionesMiles = [0, 1000, 2000, 3000, 4000, 5000];
 const opcionesCentenas = [0, 100, 200, 300, 400, 500, 600, 700, 800, 900];
 const opcionesDecenas = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90];
+
+const descomponerCartones = (total) => {
+    const clamped = Math.min(maxCartones.value, Math.max(minCartones.value, total));
+    const m = Math.floor(clamped / 1000) * 1000;
+    const restoMiles = clamped - m;
+    const c = Math.floor(restoMiles / 100) * 100;
+    const d = Math.round((restoMiles - c) / 10) * 10;
+
+    return {
+        miles: Math.min(maxCartones.value, m),
+        centenas: Math.min(900, Math.max(0, c)),
+        decenas: Math.min(90, Math.max(0, d)),
+    };
+};
+
+const aplicarValorCartones = (nuevoTotal) => {
+    const redondeado = Math.round((Number(nuevoTotal) || 0) / 10) * 10;
+    let clamped = Math.min(maxCartones.value, Math.max(minCartones.value, redondeado));
+
+    if (clamped === 0) {
+        clamped = minCartones.value;
+    }
+
+    const partes = descomponerCartones(clamped);
+    sincronizandoSelectores.value = true;
+    miles.value = partes.miles;
+    centenas.value = partes.centenas;
+    decenas.value = partes.decenas;
+    sincronizandoSelectores.value = false;
+};
+
+watch(miles, (nuevoMiles) => {
+    if (sincronizandoSelectores.value) return;
+    if (Number(nuevoMiles) >= maxCartones.value) {
+        aplicarValorCartones(maxCartones.value);
+        return;
+    }
+    const suma = (Number(nuevoMiles) || 0) + (Number(centenas.value) || 0) + (Number(decenas.value) || 0);
+    aplicarValorCartones(suma);
+});
+
+watch([centenas, decenas], ([nuevaCentena, nuevaDecena]) => {
+    if (sincronizandoSelectores.value) return;
+    const suma = (Number(miles.value) || 0) + (Number(nuevaCentena) || 0) + (Number(nuevaDecena) || 0);
+    aplicarValorCartones(suma);
+});
 
 const cartones = computed(() => {
     const suma = (Number(miles.value) || 0) + (Number(centenas.value) || 0) + (Number(decenas.value) || 0);
@@ -67,12 +114,6 @@ const cartones = computed(() => {
 });
 
 const tutorialUrl = computed(() => props.tarifas.tutorial_video_url || '/videos/tutorial-organizador.mp4');
-
-watch([miles, centenas, decenas], ([m, c, d]) => {
-    if ((Number(m) || 0) === 0 && (Number(c) || 0) === 0 && (Number(d) || 0) === 0) {
-        decenas.value = 10;
-    }
-});
 
 const opcionesDias = computed(() => {
     const lista = [
@@ -262,8 +303,8 @@ const enviarConfiguracion = () => {
 
                         <div>
                             <label class="block text-[10px] text-slate-400 mb-1">Centenas</label>
-                            <select v-model.number="centenas"
-                                class="w-full bg-[#111827] border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white focus:border-blue-500 focus:outline-none">
+                            <select v-model.number="centenas" :disabled="miles >= maxCartones"
+                                class="w-full bg-[#111827] border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white disabled:opacity-50 focus:border-blue-500 focus:outline-none">
                                 <option v-for="c in opcionesCentenas" :key="c" :value="c">
                                     {{ c }}
                                 </option>
@@ -272,8 +313,8 @@ const enviarConfiguracion = () => {
 
                         <div>
                             <label class="block text-[10px] text-slate-400 mb-1">Decenas</label>
-                            <select v-model.number="decenas"
-                                class="w-full bg-[#111827] border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white focus:border-blue-500 focus:outline-none">
+                            <select v-model.number="decenas" :disabled="miles >= maxCartones"
+                                class="w-full bg-[#111827] border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-white disabled:opacity-50 focus:border-blue-500 focus:outline-none">
                                 <option v-for="d in opcionesDecenas" :key="d" :value="d">
                                     {{ d }}
                                 </option>
@@ -282,7 +323,8 @@ const enviarConfiguracion = () => {
                     </div>
 
                     <p class="mt-1 text-[10px] text-slate-400">
-                        Mín. {{ minCartones }} incluidos · Cada +10 extra: {{ formatoCOP(precioBloqueCartones) }}
+                        Mín. {{ minCartones }} incluidos · Máx. {{ maxCartones }} · Cada +10 extra: {{
+                            formatoCOP(precioBloqueCartones) }}
                     </p>
                 </div>
 
@@ -427,3 +469,15 @@ const enviarConfiguracion = () => {
         </div>
     </div>
 </template>
+```[cite: 6, 7]
+
+### Próximos pasos para compilar y desplegar
+
+1. **En tu máquina local (`Herd`):**
+```powershell
+cd C:\Users\Admin\Herd\sites\balotix-v2
+npm run build
+git status
+git add resources/js/Components/BingoConfiguratorModal.vue public/build/manifest.json
+git commit -m "fix(configurator): sync miles, centenas and decenas with 5000 max cap"
+git push origin main
