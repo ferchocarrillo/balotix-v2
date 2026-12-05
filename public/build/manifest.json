@@ -1,42 +1,42 @@
 {
-  "_AuthenticatedLayout-mV4wKCcc.js": {
-    "file": "assets/AuthenticatedLayout-mV4wKCcc.js",
+  "_AuthenticatedLayout-DGLXpBOL.js": {
+    "file": "assets/AuthenticatedLayout-DGLXpBOL.js",
     "name": "AuthenticatedLayout",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_BingoConfiguratorModal-BxzWmRTw.js": {
-    "file": "assets/BingoConfiguratorModal-BxzWmRTw.js",
+  "_BingoConfiguratorModal-TycGNhJB.js": {
+    "file": "assets/BingoConfiguratorModal-TycGNhJB.js",
     "name": "BingoConfiguratorModal",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_GuestLayout-JBvMHFLL.js": {
-    "file": "assets/GuestLayout-JBvMHFLL.js",
+  "_GuestLayout-BcUlbloi.js": {
+    "file": "assets/GuestLayout-BcUlbloi.js",
     "name": "GuestLayout",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_InputError-Ds3ClRCg.js": {
-    "file": "assets/InputError-Ds3ClRCg.js",
+  "_InputError-cuHVeoP1.js": {
+    "file": "assets/InputError-cuHVeoP1.js",
     "name": "InputError",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_PrimaryButton-8fuAp2dR.js": {
-    "file": "assets/PrimaryButton-8fuAp2dR.js",
+  "_PrimaryButton-BpdXb5Bk.js": {
+    "file": "assets/PrimaryButton-BpdXb5Bk.js",
     "name": "PrimaryButton",
     "imports": [
       "resources/js/app.js",
       "__plugin-vue_export-helper-BDNMzG2s.js"
     ]
   },
-  "_TextInput-oCN-fSOv.js": {
-    "file": "assets/TextInput-oCN-fSOv.js",
+  "_TextInput-C3uW4XN3.js": {
+    "file": "assets/TextInput-C3uW4XN3.js",
     "name": "TextInput",
     "imports": [
       "resources/js/app.js"
@@ -46,15 +46,15 @@
     "file": "assets/_plugin-vue_export-helper-BDNMzG2s.js",
     "name": "_plugin-vue_export-helper"
   },
-  "_sweetalert2.all-CZWCe2Qv.js": {
-    "file": "assets/sweetalert2.all-CZWCe2Qv.js",
+  "_sweetalert2.all-damTp8Un.js": {
+    "file": "assets/sweetalert2.all-damTp8Un.js",
     "name": "sweetalert2.all",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_useBingoAudio-DLjDlPLy.js": {
-    "file": "assets/useBingoAudio-DLjDlPLy.js",
+  "_useBingoAudio-CBScs9AE.js": {
+    "file": "assets/useBingoAudio-CBScs9AE.js",
     "name": "useBingoAudio",
     "imports": [
       "resources/js/app.js"
@@ -107,6 +107,28 @@
       "assets/Te Parece Poco- Pipe Bueno-BoFo1fpS.mp3",
       "assets/Tú - Carin Leon-BaID2V2S.mp3",
       "assets/YA ME CANSE - ALZATE - (VIDEO OFICIAL)-dIN7jytX.mp3",
+      "assets/Back In Black AC-DC-BA7mEJuy.mp3",
+      "assets/Creep Radiohead-CsW9Z5tO.mp3",
+      "assets/Creep Stone Temple Pilots-CsUMMuXt.mp3",
+      "assets/Dream on Aerosmith-LDZOUyWa.mp3",
+      "assets/Du Hast Rammstein-C6owo6Xv.mp3",
+      "assets/Enter Sandman Metallica-DDp94iI2.mp3",
+      "assets/Exit Music Radiohead-gQAScB-o.mp3",
+      "assets/Feuer Frei! Rammstein-pAnjhwl6.mp3",
+      "assets/Highway to Hell AC-DC-GQVGqFPi.mp3",
+      "assets/Interstate Love Song Stone Temple Pilots-B4JwptPp.mp3",
+      "assets/Janie's Got A Gun Aerosmith-Bk2omC9c.mp3",
+      "assets/Karma Police Radiohead-t3ycoPvY.mp3",
+      "assets/Killing In The Name Rage Against The Machine-PPOJ57Fd.mp3",
+      "assets/Lithium Nirvana-BCquK6pF.mp3",
+      "assets/Livin' On The Edge Aerosmith-B8WI6RCE.mp3",
+      "assets/No Surprises Radiohead-CzJvNeKt.mp3",
+      "assets/Nothin' but a Good Time Poison-CkbUQ3kN.mp3",
+      "assets/Paranoid Android Radiohead-CH7buj6a.mp3",
+      "assets/Plush Stone Temple Pilots-_IFDhLYY.mp3",
+      "assets/Rape Me Nirvana-CGOQS8SA.mp3",
+      "assets/Thunderstruck AC-DC-DlEEHEMa.mp3",
+      "assets/Unskinny Bop Poison-D1gPFwXP.mp3",
       "assets/A rodar mi vida-CElrkwsN.mp3",
       "assets/Andrés Calamaro - Flaca-BS1zGj8j.mp3",
       "assets/Escudo Y Espada-CFGeH34L.mp3",
@@ -160,7 +182,20 @@
       "assets/Relicario De Besos-DsZwxy6v.mp3",
       "assets/Señora-C12xdpfx.mp3",
       "assets/Sin Medir Distancias_ Diomedes Díaz-DRKFe9aE.mp3",
-      "assets/Vendaval-Bbo-mqIm.mp3"
+      "assets/Vendaval-Bbo-mqIm.mp3",
+      "assets/24 De Diciembre - Lisandro Meza-CjYwpOau.mp3",
+      "assets/25 De Diciembre  Diomedes Díaz-CG8xmIYX.mp3",
+      "assets/Bendito Diciembre_ Los Betos - Letra Oficial-CZmTwWpO.mp3",
+      "assets/Diciembre Contigo - Marcos Díaz-DZYYrVXZ.mp3",
+      "assets/El Aguinaldo  Diomedes Díaz-D3wV3LDu.mp3",
+      "assets/En Navidades -Jairo Serrano-DAdYxm7c.mp3",
+      "assets/Lindo Diciembre - Jorge Oñate-BiDNl26t.mp3",
+      "assets/Mensaje De Navidad Diomedes Díaz-YKYhEwvO.mp3",
+      "assets/Navidad - Aníbal Velásquez-CQPhE0M5.mp3",
+      "assets/Navidad_ Binomio De Oro-CH1UbYP2.mp3",
+      "assets/Serenata Decembrina-zgaB7VrF.mp3",
+      "assets/Velitas prendidas- Miguel Herrera-CpdSYkz9.mp3",
+      "assets/Vientos De Navidad_ Los Diablitos-YNKyxUD4.mp3"
     ]
   },
   "public/audio/bingo/bgm/kpop/Animal Katseye.mp3": {
@@ -419,6 +454,94 @@
     "file": "assets/Vestido De Cristal_ Kraken-B9CYqKl3.mp3",
     "src": "public/audio/bingo/bgm/rock en español/Vestido De Cristal, Kraken.mp3"
   },
+  "public/audio/bingo/bgm/rock/Back In Black AC-DC.mp3": {
+    "file": "assets/Back In Black AC-DC-BA7mEJuy.mp3",
+    "src": "public/audio/bingo/bgm/rock/Back In Black AC-DC.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Creep Radiohead.mp3": {
+    "file": "assets/Creep Radiohead-CsW9Z5tO.mp3",
+    "src": "public/audio/bingo/bgm/rock/Creep Radiohead.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Creep Stone Temple Pilots.mp3": {
+    "file": "assets/Creep Stone Temple Pilots-CsUMMuXt.mp3",
+    "src": "public/audio/bingo/bgm/rock/Creep Stone Temple Pilots.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Dream on Aerosmith.mp3": {
+    "file": "assets/Dream on Aerosmith-LDZOUyWa.mp3",
+    "src": "public/audio/bingo/bgm/rock/Dream on Aerosmith.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Du Hast Rammstein.mp3": {
+    "file": "assets/Du Hast Rammstein-C6owo6Xv.mp3",
+    "src": "public/audio/bingo/bgm/rock/Du Hast Rammstein.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Enter Sandman Metallica.mp3": {
+    "file": "assets/Enter Sandman Metallica-DDp94iI2.mp3",
+    "src": "public/audio/bingo/bgm/rock/Enter Sandman Metallica.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Exit Music Radiohead.mp3": {
+    "file": "assets/Exit Music Radiohead-gQAScB-o.mp3",
+    "src": "public/audio/bingo/bgm/rock/Exit Music Radiohead.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Feuer Frei! Rammstein.mp3": {
+    "file": "assets/Feuer Frei! Rammstein-pAnjhwl6.mp3",
+    "src": "public/audio/bingo/bgm/rock/Feuer Frei! Rammstein.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Highway to Hell AC-DC.mp3": {
+    "file": "assets/Highway to Hell AC-DC-GQVGqFPi.mp3",
+    "src": "public/audio/bingo/bgm/rock/Highway to Hell AC-DC.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Interstate Love Song Stone Temple Pilots.mp3": {
+    "file": "assets/Interstate Love Song Stone Temple Pilots-B4JwptPp.mp3",
+    "src": "public/audio/bingo/bgm/rock/Interstate Love Song Stone Temple Pilots.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Janie's Got A Gun Aerosmith.mp3": {
+    "file": "assets/Janie's Got A Gun Aerosmith-Bk2omC9c.mp3",
+    "src": "public/audio/bingo/bgm/rock/Janie's Got A Gun Aerosmith.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Karma Police Radiohead.mp3": {
+    "file": "assets/Karma Police Radiohead-t3ycoPvY.mp3",
+    "src": "public/audio/bingo/bgm/rock/Karma Police Radiohead.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Killing In The Name Rage Against The Machine.mp3": {
+    "file": "assets/Killing In The Name Rage Against The Machine-PPOJ57Fd.mp3",
+    "src": "public/audio/bingo/bgm/rock/Killing In The Name Rage Against The Machine.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Lithium Nirvana.mp3": {
+    "file": "assets/Lithium Nirvana-BCquK6pF.mp3",
+    "src": "public/audio/bingo/bgm/rock/Lithium Nirvana.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Livin' On The Edge Aerosmith.mp3": {
+    "file": "assets/Livin' On The Edge Aerosmith-B8WI6RCE.mp3",
+    "src": "public/audio/bingo/bgm/rock/Livin' On The Edge Aerosmith.mp3"
+  },
+  "public/audio/bingo/bgm/rock/No Surprises Radiohead.mp3": {
+    "file": "assets/No Surprises Radiohead-CzJvNeKt.mp3",
+    "src": "public/audio/bingo/bgm/rock/No Surprises Radiohead.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Nothin' but a Good Time Poison.mp3": {
+    "file": "assets/Nothin' but a Good Time Poison-CkbUQ3kN.mp3",
+    "src": "public/audio/bingo/bgm/rock/Nothin' but a Good Time Poison.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Paranoid Android Radiohead.mp3": {
+    "file": "assets/Paranoid Android Radiohead-CH7buj6a.mp3",
+    "src": "public/audio/bingo/bgm/rock/Paranoid Android Radiohead.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Plush Stone Temple Pilots.mp3": {
+    "file": "assets/Plush Stone Temple Pilots-_IFDhLYY.mp3",
+    "src": "public/audio/bingo/bgm/rock/Plush Stone Temple Pilots.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Rape Me Nirvana.mp3": {
+    "file": "assets/Rape Me Nirvana-CGOQS8SA.mp3",
+    "src": "public/audio/bingo/bgm/rock/Rape Me Nirvana.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Thunderstruck AC-DC.mp3": {
+    "file": "assets/Thunderstruck AC-DC-DlEEHEMa.mp3",
+    "src": "public/audio/bingo/bgm/rock/Thunderstruck AC-DC.mp3"
+  },
+  "public/audio/bingo/bgm/rock/Unskinny Bop Poison.mp3": {
+    "file": "assets/Unskinny Bop Poison-D1gPFwXP.mp3",
+    "src": "public/audio/bingo/bgm/rock/Unskinny Bop Poison.mp3"
+  },
   "public/audio/bingo/bgm/salsa romantica/ANDY MONTAÑEZ - CASI TE ENVIDIO.mp3": {
     "file": "assets/ANDY MONTAÑEZ - CASI TE ENVIDIO-DyWG_blK.mp3",
     "src": "public/audio/bingo/bgm/salsa romantica/ANDY MONTAÑEZ - CASI TE ENVIDIO.mp3"
@@ -507,6 +630,58 @@
     "file": "assets/Los Hispanos - Cariñito-kGZfnjtj.mp3",
     "src": "public/audio/bingo/bgm/tropical/Los Hispanos - Cariñito.mp3"
   },
+  "public/audio/bingo/bgm/vallenato navideño/24 De Diciembre - Lisandro Meza.mp3": {
+    "file": "assets/24 De Diciembre - Lisandro Meza-CjYwpOau.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/24 De Diciembre - Lisandro Meza.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/25 De Diciembre  Diomedes Díaz.mp3": {
+    "file": "assets/25 De Diciembre  Diomedes Díaz-CG8xmIYX.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/25 De Diciembre  Diomedes Díaz.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/Bendito Diciembre, Los Betos - Letra Oficial.mp3": {
+    "file": "assets/Bendito Diciembre_ Los Betos - Letra Oficial-CZmTwWpO.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/Bendito Diciembre, Los Betos - Letra Oficial.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/Diciembre Contigo - Marcos Díaz.mp3": {
+    "file": "assets/Diciembre Contigo - Marcos Díaz-DZYYrVXZ.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/Diciembre Contigo - Marcos Díaz.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/El Aguinaldo  Diomedes Díaz.mp3": {
+    "file": "assets/El Aguinaldo  Diomedes Díaz-D3wV3LDu.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/El Aguinaldo  Diomedes Díaz.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/En Navidades -Jairo Serrano.mp3": {
+    "file": "assets/En Navidades -Jairo Serrano-DAdYxm7c.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/En Navidades -Jairo Serrano.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/Lindo Diciembre - Jorge Oñate.mp3": {
+    "file": "assets/Lindo Diciembre - Jorge Oñate-BiDNl26t.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/Lindo Diciembre - Jorge Oñate.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/Mensaje De Navidad Diomedes Díaz.mp3": {
+    "file": "assets/Mensaje De Navidad Diomedes Díaz-YKYhEwvO.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/Mensaje De Navidad Diomedes Díaz.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/Navidad - Aníbal Velásquez.mp3": {
+    "file": "assets/Navidad - Aníbal Velásquez-CQPhE0M5.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/Navidad - Aníbal Velásquez.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/Navidad, Binomio De Oro.mp3": {
+    "file": "assets/Navidad_ Binomio De Oro-CH1UbYP2.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/Navidad, Binomio De Oro.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/Serenata Decembrina.mp3": {
+    "file": "assets/Serenata Decembrina-zgaB7VrF.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/Serenata Decembrina.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/Velitas prendidas- Miguel Herrera.mp3": {
+    "file": "assets/Velitas prendidas- Miguel Herrera-CpdSYkz9.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/Velitas prendidas- Miguel Herrera.mp3"
+  },
+  "public/audio/bingo/bgm/vallenato navideño/Vientos De Navidad, Los Diablitos.mp3": {
+    "file": "assets/Vientos De Navidad_ Los Diablitos-YNKyxUD4.mp3",
+    "src": "public/audio/bingo/bgm/vallenato navideño/Vientos De Navidad, Los Diablitos.mp3"
+  },
   "public/audio/bingo/bgm/vallenato/Amarte Más No Pude - Diomedes Díaz.mp3": {
     "file": "assets/Amarte Más No Pude - Diomedes Díaz-BJb1OdnH.mp3",
     "src": "public/audio/bingo/bgm/vallenato/Amarte Más No Pude - Diomedes Díaz.mp3"
@@ -568,17 +743,17 @@
     "src": "public/audio/bingo/bgm/vallenato/Vendaval.mp3"
   },
   "resources/js/Pages/Admin/Legal/Index.vue": {
-    "file": "assets/Index-CNNzvUi8.js",
+    "file": "assets/Index-h9nTaPfo.js",
     "name": "Index",
     "src": "resources/js/Pages/Admin/Legal/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js"
+      "_AuthenticatedLayout-DGLXpBOL.js"
     ]
   },
   "resources/js/Pages/Admin/Legal/View.vue": {
-    "file": "assets/View-C3tV8fit.js",
+    "file": "assets/View-BVeu883a.js",
     "name": "View",
     "src": "resources/js/Pages/Admin/Legal/View.vue",
     "isDynamicEntry": true,
@@ -587,129 +762,133 @@
     ]
   },
   "resources/js/Pages/Admin/Roles/Index.vue": {
-    "file": "assets/Index-01KMN1Ay.js",
+    "file": "assets/Index-DMUvlK-H.js",
     "name": "Index",
     "src": "resources/js/Pages/Admin/Roles/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js"
+      "_AuthenticatedLayout-DGLXpBOL.js"
     ]
   },
   "resources/js/Pages/Admin/Settings/Index.vue": {
-    "file": "assets/Index-Cm4opYkc.js",
+    "file": "assets/Index-Be8JZ_zg.js",
     "name": "Index",
     "src": "resources/js/Pages/Admin/Settings/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js"
+      "_AuthenticatedLayout-DGLXpBOL.js"
     ]
   },
   "resources/js/Pages/Admin/Users/Index.vue": {
-    "file": "assets/Index-BruD6lhh.js",
+    "file": "assets/Index-Bm6WoSPt.js",
     "name": "Index",
     "src": "resources/js/Pages/Admin/Users/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js"
+      "_AuthenticatedLayout-DGLXpBOL.js"
     ]
   },
   "resources/js/Pages/Auth/ConfirmPassword.vue": {
-    "file": "assets/ConfirmPassword-BKmNOefH.js",
+    "file": "assets/ConfirmPassword-Qb1KDm7-.js",
     "name": "ConfirmPassword",
     "src": "resources/js/Pages/Auth/ConfirmPassword.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-JBvMHFLL.js",
-      "_InputError-Ds3ClRCg.js",
-      "_TextInput-oCN-fSOv.js",
-      "_PrimaryButton-8fuAp2dR.js"
+      "_GuestLayout-BcUlbloi.js",
+      "_InputError-cuHVeoP1.js",
+      "_TextInput-C3uW4XN3.js",
+      "_PrimaryButton-BpdXb5Bk.js"
     ]
   },
   "resources/js/Pages/Auth/ForgotPassword.vue": {
-    "file": "assets/ForgotPassword-D82a_T9D.js",
+    "file": "assets/ForgotPassword-S84FdWSO.js",
     "name": "ForgotPassword",
     "src": "resources/js/Pages/Auth/ForgotPassword.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-JBvMHFLL.js",
-      "_InputError-Ds3ClRCg.js",
-      "_TextInput-oCN-fSOv.js",
-      "_PrimaryButton-8fuAp2dR.js"
+      "_GuestLayout-BcUlbloi.js",
+      "_InputError-cuHVeoP1.js",
+      "_TextInput-C3uW4XN3.js",
+      "_PrimaryButton-BpdXb5Bk.js"
     ]
   },
   "resources/js/Pages/Auth/Login.vue": {
-    "file": "assets/Login-u2w2ig_A.js",
+    "file": "assets/Login-2lKdGEPR.js",
     "name": "Login",
     "src": "resources/js/Pages/Auth/Login.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-JBvMHFLL.js",
-      "_InputError-Ds3ClRCg.js"
+      "_GuestLayout-BcUlbloi.js",
+      "_InputError-cuHVeoP1.js"
     ]
   },
   "resources/js/Pages/Auth/Register.vue": {
-    "file": "assets/Register-CeXoXKus.js",
+    "file": "assets/Register-DmgSXMIV.js",
     "name": "Register",
     "src": "resources/js/Pages/Auth/Register.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-JBvMHFLL.js",
-      "_InputError-Ds3ClRCg.js",
-      "_TextInput-oCN-fSOv.js",
-      "_PrimaryButton-8fuAp2dR.js"
+      "_GuestLayout-BcUlbloi.js",
+      "_InputError-cuHVeoP1.js",
+      "_TextInput-C3uW4XN3.js",
+      "_PrimaryButton-BpdXb5Bk.js",
+      "__plugin-vue_export-helper-BDNMzG2s.js"
+    ],
+    "css": [
+      "assets/Register-bszQSAV_.css"
     ]
   },
   "resources/js/Pages/Auth/ResetPassword.vue": {
-    "file": "assets/ResetPassword-CObjz6V4.js",
+    "file": "assets/ResetPassword-B1B2EGSt.js",
     "name": "ResetPassword",
     "src": "resources/js/Pages/Auth/ResetPassword.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-JBvMHFLL.js",
-      "_InputError-Ds3ClRCg.js",
-      "_TextInput-oCN-fSOv.js",
-      "_PrimaryButton-8fuAp2dR.js"
+      "_GuestLayout-BcUlbloi.js",
+      "_InputError-cuHVeoP1.js",
+      "_TextInput-C3uW4XN3.js",
+      "_PrimaryButton-BpdXb5Bk.js"
     ]
   },
   "resources/js/Pages/Auth/VerifyEmail.vue": {
-    "file": "assets/VerifyEmail-DdIxnHh7.js",
+    "file": "assets/VerifyEmail-DdiX7H-Z.js",
     "name": "VerifyEmail",
     "src": "resources/js/Pages/Auth/VerifyEmail.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-JBvMHFLL.js",
-      "_PrimaryButton-8fuAp2dR.js"
+      "_GuestLayout-BcUlbloi.js",
+      "_PrimaryButton-BpdXb5Bk.js"
     ]
   },
   "resources/js/Pages/Bingo/CroupierPanel.vue": {
-    "file": "assets/CroupierPanel-BskkPzd7.js",
+    "file": "assets/CroupierPanel-DcLR6HLX.js",
     "name": "CroupierPanel",
     "src": "resources/js/Pages/Bingo/CroupierPanel.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_useBingoAudio-DLjDlPLy.js",
-      "_sweetalert2.all-CZWCe2Qv.js"
+      "_useBingoAudio-CBScs9AE.js",
+      "_sweetalert2.all-damTp8Un.js"
     ]
   },
   "resources/js/Pages/Bingo/LiveRoomPlay.vue": {
-    "file": "assets/LiveRoomPlay-DYnZgwC_.js",
+    "file": "assets/LiveRoomPlay-C_sVRLS6.js",
     "name": "LiveRoomPlay",
     "src": "resources/js/Pages/Bingo/LiveRoomPlay.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_useBingoAudio-DLjDlPLy.js",
-      "_sweetalert2.all-CZWCe2Qv.js",
+      "_useBingoAudio-CBScs9AE.js",
+      "_sweetalert2.all-damTp8Un.js",
       "__plugin-vue_export-helper-BDNMzG2s.js"
     ],
     "css": [
@@ -717,13 +896,13 @@
     ]
   },
   "resources/js/Pages/Bingo/PublicRoomEntry.vue": {
-    "file": "assets/PublicRoomEntry-DoNPacut.js",
+    "file": "assets/PublicRoomEntry-0RV4lbUK.js",
     "name": "PublicRoomEntry",
     "src": "resources/js/Pages/Bingo/PublicRoomEntry.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_sweetalert2.all-CZWCe2Qv.js",
+      "_sweetalert2.all-damTp8Un.js",
       "__plugin-vue_export-helper-BDNMzG2s.js"
     ],
     "css": [
@@ -731,131 +910,132 @@
     ]
   },
   "resources/js/Pages/Dashboard.vue": {
-    "file": "assets/Dashboard-QwmcXaiY.js",
+    "file": "assets/Dashboard-BwGjEpAQ.js",
     "name": "Dashboard",
     "src": "resources/js/Pages/Dashboard.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js",
-      "_BingoConfiguratorModal-BxzWmRTw.js"
+      "_AuthenticatedLayout-DGLXpBOL.js",
+      "_BingoConfiguratorModal-TycGNhJB.js",
+      "_sweetalert2.all-damTp8Un.js"
     ]
   },
   "resources/js/Pages/Pqr/Index.vue": {
-    "file": "assets/Index-C2ETHzwQ.js",
+    "file": "assets/Index-dKW85say.js",
     "name": "Index",
     "src": "resources/js/Pages/Pqr/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js"
+      "_AuthenticatedLayout-DGLXpBOL.js"
     ]
   },
   "resources/js/Pages/Profile/Edit.vue": {
-    "file": "assets/Edit-BZBRUfKr.js",
+    "file": "assets/Edit-Dg8dhcxa.js",
     "name": "Edit",
     "src": "resources/js/Pages/Profile/Edit.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js",
+      "_AuthenticatedLayout-DGLXpBOL.js",
       "resources/js/Pages/Profile/Partials/DeleteUserForm.vue",
       "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue",
       "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue"
     ]
   },
   "resources/js/Pages/Profile/Partials/DeleteUserForm.vue": {
-    "file": "assets/DeleteUserForm-DYyu2pEy.js",
+    "file": "assets/DeleteUserForm-ULtMIi3X.js",
     "name": "DeleteUserForm",
     "src": "resources/js/Pages/Profile/Partials/DeleteUserForm.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
       "__plugin-vue_export-helper-BDNMzG2s.js",
-      "_InputError-Ds3ClRCg.js",
-      "_TextInput-oCN-fSOv.js"
+      "_InputError-cuHVeoP1.js",
+      "_TextInput-C3uW4XN3.js"
     ]
   },
   "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue": {
-    "file": "assets/UpdatePasswordForm-DEscVHYZ.js",
+    "file": "assets/UpdatePasswordForm-Ckd4_Crw.js",
     "name": "UpdatePasswordForm",
     "src": "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_InputError-Ds3ClRCg.js",
-      "_TextInput-oCN-fSOv.js",
-      "_PrimaryButton-8fuAp2dR.js"
+      "_InputError-cuHVeoP1.js",
+      "_TextInput-C3uW4XN3.js",
+      "_PrimaryButton-BpdXb5Bk.js"
     ]
   },
   "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue": {
-    "file": "assets/UpdateProfileInformationForm-ChHKgkrG.js",
+    "file": "assets/UpdateProfileInformationForm-DtsnIVsl.js",
     "name": "UpdateProfileInformationForm",
     "src": "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_InputError-Ds3ClRCg.js",
-      "_TextInput-oCN-fSOv.js",
-      "_PrimaryButton-8fuAp2dR.js"
+      "_InputError-cuHVeoP1.js",
+      "_TextInput-C3uW4XN3.js",
+      "_PrimaryButton-BpdXb5Bk.js"
     ]
   },
   "resources/js/Pages/SuperAdmin/BingoRooms/CollectionPanel.vue": {
-    "file": "assets/CollectionPanel-CrlnJGVL.js",
+    "file": "assets/CollectionPanel-BrNhK1x-.js",
     "name": "CollectionPanel",
     "src": "resources/js/Pages/SuperAdmin/BingoRooms/CollectionPanel.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js",
-      "_sweetalert2.all-CZWCe2Qv.js"
+      "_AuthenticatedLayout-DGLXpBOL.js",
+      "_sweetalert2.all-damTp8Un.js"
     ]
   },
   "resources/js/Pages/SuperAdmin/BingoRooms/Create.vue": {
-    "file": "assets/Create-6-w08uUH.js",
+    "file": "assets/Create-BhX8WpX-.js",
     "name": "Create",
     "src": "resources/js/Pages/SuperAdmin/BingoRooms/Create.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js",
-      "_sweetalert2.all-CZWCe2Qv.js"
+      "_AuthenticatedLayout-DGLXpBOL.js",
+      "_sweetalert2.all-damTp8Un.js"
     ]
   },
   "resources/js/Pages/SuperAdmin/BingoRooms/Index.vue": {
-    "file": "assets/Index-CSAB98i_.js",
+    "file": "assets/Index-Ufl3TL-S.js",
     "name": "Index",
     "src": "resources/js/Pages/SuperAdmin/BingoRooms/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js",
-      "_sweetalert2.all-CZWCe2Qv.js"
+      "_AuthenticatedLayout-DGLXpBOL.js",
+      "_sweetalert2.all-damTp8Un.js"
     ]
   },
   "resources/js/Pages/SuperAdmin/BingoRooms/LobbyAds.vue": {
-    "file": "assets/LobbyAds-Cjocrr6T.js",
+    "file": "assets/LobbyAds-Dmik8Xu2.js",
     "name": "LobbyAds",
     "src": "resources/js/Pages/SuperAdmin/BingoRooms/LobbyAds.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-mV4wKCcc.js",
-      "_sweetalert2.all-CZWCe2Qv.js"
+      "_AuthenticatedLayout-DGLXpBOL.js",
+      "_sweetalert2.all-damTp8Un.js"
     ]
   },
   "resources/js/Pages/Welcome.vue": {
-    "file": "assets/Welcome-Dqz0N0Yg.js",
+    "file": "assets/Welcome-D3JQkcj8.js",
     "name": "Welcome",
     "src": "resources/js/Pages/Welcome.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_BingoConfiguratorModal-BxzWmRTw.js"
+      "_BingoConfiguratorModal-TycGNhJB.js"
     ]
   },
   "resources/js/app.js": {
-    "file": "assets/app-nSnj_IJR.js",
+    "file": "assets/app-D2E1JhWw.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
@@ -887,7 +1067,7 @@
       "resources/js/Pages/Welcome.vue"
     ],
     "css": [
-      "assets/app-NVnmlINp.css"
+      "assets/app-CRV-A4xY.css"
     ]
   }
 }

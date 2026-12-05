@@ -341,8 +341,7 @@ onMounted(async () => {
                                 Estado de tu Cuenta
                             </span>
                             <h3 class="text-lg font-bold text-white">
-                                {{ planActivo ? `Plan Activo: ${planActivo.nombre}` : 'Aún no tienes un paquete de salas
-                                activo' }}
+                                {{ planActivo ? `Plan Activo: ${planActivo.nombre}` : 'Aún no tienes un paquete de salas activo' }}
                             </h3>
                             <p class="mt-1 text-xs sm:text-sm text-slate-300">
                                 <template v-if="planActivo">
@@ -365,8 +364,7 @@ onMounted(async () => {
 
                             <button type="button" :disabled="procesandoPago" @click="mostrarConfigurador = true"
                                 class="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 transition shadow-[0_0_20px_rgba(59,130,246,0.4)]">
-                                {{ procesandoPago ? 'Generando orden...' : (planActivo ? 'Ampliar Cupo' : 'Configurar
-                                Paquete') }}
+                                {{ procesandoPago ? 'Generando orden...' : (planActivo ? 'Ampliar Cupo' : 'Configurar Paquete') }}
                             </button>
                         </div>
                     </div>
