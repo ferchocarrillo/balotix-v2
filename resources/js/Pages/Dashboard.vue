@@ -94,11 +94,13 @@ const PAQUETE_PENDIENTE_KEY = 'balotix_paquete_pendiente';
 
 // Estado y formulario de Aval Comercial (Persona Natural / Promotor)
 const mostrarModalAval = ref(false);
+const solicitudRegistradaEnSesion = ref(false);
 const enviandoAval = ref(false);
 const enviandoOtp = ref({ email: false, whatsapp: false });
 const verificandoOtp = ref({ email: false, whatsapp: false });
 const codigoOtpEmail = ref('');
 const codigoOtpWhatsapp = ref('');
+const avisoOtp = ref({ email: '', whatsapp: '' });
 const archivoCedula = ref(null);
 
 const formAval = ref({
@@ -112,15 +114,19 @@ const formAval = ref({
     acepta_reglas_bolsa: false,
 });
 
+const puedeVerificarOtp = computed(() => {
+    return solicitudRegistradaEnSesion.value || (props.avalComercial?.estado && props.avalComercial.estado !== 'no_solicitado');
+});
+
 const estadoAvalLabel = computed(() => {
     const mapa = {
-        no_solicitado: 'Sin Aval Comercial',
-        verificando_contacto: 'Verificando Correo y WhatsApp',
+        no_solicitado: 'Paso 1: Registro de Solicitud',
+        verificando_contacto: 'Paso 2: Confirmar Correo y WhatsApp',
         pendiente_revision: 'Pendiente de Revisión',
         aprobado_comercial: 'Comercial Avalado · Bolsa Habilitada',
         rechazado: 'Aval No Aprobado',
     };
-    return mapa[props.avalComercial?.estado] || 'Sin Aval Comercial';
+    return mapa[props.avalComercial?.estado] || 'Paso 1: Registro de Solicitud';
 });
 
 const formatoCOP = (valor) => {
@@ -153,6 +159,16 @@ const onSeleccionarCedula = (event) => {
     archivoCedula.value = file;
 };
 
+const onInputOtp = (canal, event) => {
+    const limpio = String(event?.target?.value || '').replace(/\D/g, '').slice(0, 6);
+    if (canal === 'email') {
+        codigoOtpEmail.value = limpio;
+    } else {
+        codigoOtpWhatsapp.value = limpio;
+    }
+    avisoOtp.value[canal] = '';
+};
+
 const enviarSolicitudAval = async () => {
     if (enviandoAval.value) return;
 
@@ -183,7 +199,14 @@ const enviarSolicitudAval = async () => {
             headers: { 'Content-Type': 'multipart/form-data' },
         });
 
-        Swal.fire('Solicitud registrada', data.message || 'Ahora confirma tu correo y WhatsApp con los códigos OTP.', 'success');
+        solicitudRegistradaEnSesion.value = true;
+        avisoOtp.value = { email: '', whatsapp: '' };
+
+        Swal.fire(
+            'Solicitud guardada',
+            data.message || 'Ahora pulsa "Enviar código" en tu correo y WhatsApp para validar los códigos OTP.',
+            'success'
+        );
         router.reload({ only: ['avalComercial'] });
     } catch (err) {
         const errors = err?.response?.data?.errors;
@@ -195,13 +218,20 @@ const enviarSolicitudAval = async () => {
 };
 
 const enviarCodigoOtp = async (canal) => {
+    if (!puedeVerificarOtp.value) {
+        avisoOtp.value[canal] = 'Primero guarda la solicitud en el Paso 1.';
+        return;
+    }
     if (enviandoOtp.value[canal]) return;
+
     enviandoOtp.value[canal] = true;
+    avisoOtp.value[canal] = '';
 
     try {
         const destino = canal === 'email' ? formAval.value.correo_contacto : formAval.value.whatsapp_contacto;
         const { data } = await axios.post('/dashboard/aval-comercial/otp/enviar', { canal, destino });
 
+        avisoOtp.value[canal] = data.message || `Código enviado (${canal}). Revisa e ingresa los 6 dígitos.`;
         Swal.fire({
             toast: true,
             position: 'top-end',
@@ -211,22 +241,33 @@ const enviarCodigoOtp = async (canal) => {
             timer: 2200,
         });
     } catch (err) {
-        Swal.fire('Atención', err?.response?.data?.message || 'No se pudo enviar el código OTP.', 'error');
+        const msg = err?.response?.data?.message || 'No se pudo enviar el código OTP.';
+        avisoOtp.value[canal] = msg;
+        Swal.fire('Atención', msg, 'error');
     } finally {
         enviandoOtp.value[canal] = false;
     }
 };
 
 const verificarCodigoOtp = async (canal) => {
+    if (!puedeVerificarOtp.value) {
+        avisoOtp.value[canal] = 'Primero guarda la solicitud en el Paso 1.';
+        return;
+    }
     if (verificandoOtp.value[canal]) return;
-    const codigo = canal === 'email' ? codigoOtpEmail.value.trim() : codigoOtpWhatsapp.value.trim();
+
+    const codigo = (canal === 'email' ? codigoOtpEmail.value : codigoOtpWhatsapp.value).trim();
 
     if (!/^\d{6}$/.test(codigo)) {
-        Swal.fire('Código inválido', 'Ingresa el código numérico de 6 dígitos.', 'warning');
+        const msg = 'Primero pulsa "Enviar código" y escribe los 6 dígitos recibidos.';
+        avisoOtp.value[canal] = msg;
+        Swal.fire('Código pendiente', msg, 'warning');
         return;
     }
 
     verificandoOtp.value[canal] = true;
+    avisoOtp.value[canal] = '';
+
     try {
         const { data } = await axios.post('/dashboard/aval-comercial/otp/verificar', { canal, codigo });
         if (canal === 'email') codigoOtpEmail.value = '';
@@ -243,7 +284,9 @@ const verificarCodigoOtp = async (canal) => {
 
         router.reload({ only: ['avalComercial'] });
     } catch (err) {
-        Swal.fire('Atención', err?.response?.data?.message || 'Código OTP incorrecto o vencido.', 'error');
+        const msg = err?.response?.data?.message || 'Código OTP incorrecto o vencido.';
+        avisoOtp.value[canal] = msg;
+        Swal.fire('Atención', msg, 'error');
     } finally {
         verificandoOtp.value[canal] = false;
     }
@@ -564,7 +607,7 @@ const eliminarSalaPendiente = async (sala) => {
                                 <button type="button" :disabled="procesandoPago" @click="mostrarConfigurador = true"
                                     class="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-white hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 transition shadow-[0_0_20px_rgba(59,130,246,0.4)]">
                                     {{ procesandoPago ? 'Generando orden...' : (planActivo ? 'Ampliar Cupo' :
-                                    'Configurar Paquete') }}
+                                        'Configurar Paquete') }}
                                 </button>
                             </div>
                         </div>
@@ -587,7 +630,7 @@ const eliminarSalaPendiente = async (sala) => {
                             <p class="mt-1 text-xs text-slate-300 leading-relaxed">
                                 <template v-if="avalComercial?.estado === 'aprobado_comercial'">
                                     Cuotas fijas: <strong>{{ formatoCOP(tarifas?.bolsa?.precio_apertura_sala || 15000)
-                                        }}</strong> sala (Ronda 1),
+                                    }}</strong> sala (Ronda 1),
                                     <strong>{{ formatoCOP(tarifas?.bolsa?.precio_ronda_extra || 12000) }}</strong> ronda
                                     extra y
                                     <strong>{{ formatoCOP(tarifas?.bolsa?.precio_carton_fijo || 450) }}</strong>/cartón
@@ -702,67 +745,20 @@ const eliminarSalaPendiente = async (sala) => {
                             Aval Comercial para Bolsa de Dinero
                         </h3>
                         <p class="text-xs text-slate-400">
-                            Validación de persona natural/promotor (cédula + OTP correo/WhatsApp). Mientras se revisa,
-                            puedes
-                            usar los paquetes estándar sin demoras.
+                            1) Guarda tu solicitud con tu cédula. 2) Luego solicita y valida los códigos OTP de correo y
+                            WhatsApp. Mientras se revisa, puedes usar los paquetes estándar sin demoras.
                         </p>
                     </div>
                     <button type="button" @click="mostrarModalAval = false"
                         class="text-slate-400 hover:text-white text-lg">✕</button>
                 </div>
 
-                <!-- Verificación OTP de correo y WhatsApp -->
-                <div
-                    class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-[#070B14]/80 p-4 text-xs">
-                    <div class="space-y-2">
-                        <div class="flex items-center justify-between">
-                            <span class="font-bold text-white">OTP Correo Electrónico</span>
-                            <span :class="avalComercial?.email_verificado_otp ? 'text-emerald-400' : 'text-amber-300'"
-                                class="text-[11px] font-semibold">
-                                {{ avalComercial?.email_verificado_otp ? 'Verificado' : 'Pendiente' }}
-                            </span>
-                        </div>
-                        <div class="flex gap-2">
-                            <input v-model="codigoOtpEmail" type="text" maxlength="6" placeholder="Código 6 dígitos"
-                                class="w-full rounded-lg border border-slate-700 bg-[#0E1526] px-2.5 py-1.5 text-xs text-white" />
-                            <button type="button" :disabled="enviandoOtp.email" @click="enviarCodigoOtp('email')"
-                                class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-blue-200 hover:bg-slate-700">
-                                {{ enviandoOtp.email ? '...' : 'Enviar' }}
-                            </button>
-                            <button type="button" :disabled="verificandoOtp.email" @click="verificarCodigoOtp('email')"
-                                class="rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-500">
-                                {{ verificandoOtp.email ? '...' : 'Validar' }}
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="space-y-2">
-                        <div class="flex items-center justify-between">
-                            <span class="font-bold text-white">OTP WhatsApp</span>
-                            <span
-                                :class="avalComercial?.whatsapp_verificado_otp ? 'text-emerald-400' : 'text-amber-300'"
-                                class="text-[11px] font-semibold">
-                                {{ avalComercial?.whatsapp_verificado_otp ? 'Verificado' : 'Pendiente' }}
-                            </span>
-                        </div>
-                        <div class="flex gap-2">
-                            <input v-model="codigoOtpWhatsapp" type="text" maxlength="6" placeholder="Código 6 dígitos"
-                                class="w-full rounded-lg border border-slate-700 bg-[#0E1526] px-2.5 py-1.5 text-xs text-white" />
-                            <button type="button" :disabled="enviandoOtp.whatsapp" @click="enviarCodigoOtp('whatsapp')"
-                                class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-blue-200 hover:bg-slate-700">
-                                {{ enviandoOtp.whatsapp ? '...' : 'Enviar' }}
-                            </button>
-                            <button type="button" :disabled="verificandoOtp.whatsapp"
-                                @click="verificarCodigoOtp('whatsapp')"
-                                class="rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-500">
-                                {{ verificandoOtp.whatsapp ? '...' : 'Validar' }}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Formulario simplificado de aval -->
+                <!-- Paso 1: Formulario simplificado de aval -->
                 <form @submit.prevent="enviarSolicitudAval" class="space-y-3.5 text-xs">
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                        Paso 1 · Datos del Responsable y Soporte
+                    </div>
+
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block text-slate-300 mb-1">Nombres y apellidos del responsable</label>
@@ -797,7 +793,8 @@ const eliminarSalaPendiente = async (sala) => {
                         <div>
                             <label class="block text-slate-300 mb-1">Canal o grupo de convocatoria (opcional)</label>
                             <input v-model="formAval.canal_convocatoria" type="text"
-                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-white" />
+                                placeholder='Ej: Link de Facebook, TikTok, Instagram o "Grupos de WhatsApp"'
+                                class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-white placeholder:text-slate-500" />
                         </div>
                         <div>
                             <label class="block text-slate-300 mb-1">Soporte de cédula (PDF, JPG, PNG · máx 5
@@ -834,6 +831,83 @@ const eliminarSalaPendiente = async (sala) => {
                         </button>
                     </div>
                 </form>
+
+                <!-- Paso 2: Verificación OTP de correo y WhatsApp (se habilita tras guardar la solicitud) -->
+                <div :class="puedeVerificarOtp ? 'opacity-100' : 'opacity-60'"
+                    class="space-y-3 rounded-xl border border-slate-800 bg-[#070B14]/80 p-4 text-xs transition">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-blue-300">
+                            Paso 2 · Confirmación de Correo y WhatsApp (Código OTP)
+                        </span>
+                        <span class="text-[11px] text-slate-400">
+                            Primero pulsa <strong>Enviar</strong> y luego escribe los 6 dígitos para
+                            <strong>Validar</strong>
+                        </span>
+                    </div>
+
+                    <p v-if="!puedeVerificarOtp"
+                        class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                        Guarda primero tu solicitud en el Paso 1 para habilitar el envío y confirmación de códigos OTP.
+                    </p>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-white">OTP Correo Electrónico</span>
+                                <span
+                                    :class="avalComercial?.email_verificado_otp ? 'text-emerald-400' : 'text-amber-300'"
+                                    class="text-[11px] font-semibold">
+                                    {{ avalComercial?.email_verificado_otp ? 'Verificado' : 'Pendiente' }}
+                                </span>
+                            </div>
+                            <div class="flex gap-2">
+                                <input :value="codigoOtpEmail" @input="onInputOtp('email', $event)" type="text"
+                                    inputmode="numeric" maxlength="6" :disabled="!puedeVerificarOtp"
+                                    placeholder="6 dígitos"
+                                    class="w-full rounded-lg border border-slate-700 bg-[#0E1526] px-2.5 py-1.5 font-mono text-xs text-white disabled:opacity-50" />
+                                <button type="button" :disabled="!puedeVerificarOtp || enviandoOtp.email"
+                                    @click="enviarCodigoOtp('email')"
+                                    class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-blue-200 hover:bg-slate-700 disabled:opacity-50">
+                                    {{ enviandoOtp.email ? '...' : 'Enviar' }}
+                                </button>
+                                <button type="button" :disabled="!puedeVerificarOtp || verificandoOtp.email"
+                                    @click="verificarCodigoOtp('email')"
+                                    class="rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+                                    {{ verificandoOtp.email ? '...' : 'Validar' }}
+                                </button>
+                            </div>
+                            <p v-if="avisoOtp.email" class="text-[11px] text-amber-300">{{ avisoOtp.email }}</p>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-white">OTP WhatsApp</span>
+                                <span
+                                    :class="avalComercial?.whatsapp_verificado_otp ? 'text-emerald-400' : 'text-amber-300'"
+                                    class="text-[11px] font-semibold">
+                                    {{ avalComercial?.whatsapp_verificado_otp ? 'Verificado' : 'Pendiente' }}
+                                </span>
+                            </div>
+                            <div class="flex gap-2">
+                                <input :value="codigoOtpWhatsapp" @input="onInputOtp('whatsapp', $event)" type="text"
+                                    inputmode="numeric" maxlength="6" :disabled="!puedeVerificarOtp"
+                                    placeholder="6 dígitos"
+                                    class="w-full rounded-lg border border-slate-700 bg-[#0E1526] px-2.5 py-1.5 font-mono text-xs text-white disabled:opacity-50" />
+                                <button type="button" :disabled="!puedeVerificarOtp || enviandoOtp.whatsapp"
+                                    @click="enviarCodigoOtp('whatsapp')"
+                                    class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-blue-200 hover:bg-slate-700 disabled:opacity-50">
+                                    {{ enviandoOtp.whatsapp ? '...' : 'Enviar' }}
+                                </button>
+                                <button type="button" :disabled="!puedeVerificarOtp || verificandoOtp.whatsapp"
+                                    @click="verificarCodigoOtp('whatsapp')"
+                                    class="rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-500 disabled:opacity-50">
+                                    {{ verificandoOtp.whatsapp ? '...' : 'Validar' }}
+                                </button>
+                            </div>
+                            <p v-if="avisoOtp.whatsapp" class="text-[11px] text-amber-300">{{ avisoOtp.whatsapp }}</p>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
