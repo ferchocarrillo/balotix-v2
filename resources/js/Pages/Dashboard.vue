@@ -10,15 +10,17 @@ const props = defineProps({
     tarifas: {
         type: Object,
         default: () => ({
-            precio_base: 29900,
+            precio_base: 10000,
             salas_incluidas: 1,
-            rondas_incluidas: 2,
-            cartones_incluidos: 30,
+            rondas_incluidas: 1,
+            cartones_incluidos: 10,
+            max_cartones_escala: 5000,
             precio_sala_extra: 15000,
             precio_ronda_extra: 4000,
-            precio_carton_extra: 350,
+            precio_bloque_cartones: 10000,
             precio_dia_extra: 5000,
-            precio_plan_mensual: 149900,
+            precio_plan_mensual: 150000,
+            pesos_por_punto: 100,
         }),
     },
     puedeUsarDemo: {

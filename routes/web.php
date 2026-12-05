@@ -29,9 +29,9 @@ use Inertia\Inertia;
 $obtenerTarifas = fn() => [
     'precio_base' => 10000,
     'salas_incluidas' => 1,
-    'rondas_incluidas' => 2,
+    'rondas_incluidas' => 1,
     'cartones_incluidos' => 10,
-    'max_cartones_escala' => 50,
+    'max_cartones_escala' => 5000,
     'precio_sala_extra' => 15000,
     'precio_ronda_extra' => 4000,
     'precio_bloque_cartones' => 10000,
@@ -89,7 +89,7 @@ $normalizarConfiguracionPaquete = function (array $paquete, array $tarifas): arr
     $salasIncluidas = max(1, (int) $tarifas['salas_incluidas']);
     $rondasIncluidas = max(1, (int) $tarifas['rondas_incluidas']);
     $cartonesIncluidos = max(10, (int) $tarifas['cartones_incluidos']);
-    $maxCartones = max($cartonesIncluidos, (int) ($tarifas['max_cartones_escala'] ?? 50));
+    $maxCartones = max($cartonesIncluidos, (int) ($tarifas['max_cartones_escala'] ?? 5000));
 
     $salas = min(20, max($salasIncluidas, (int) ($paquete['salas'] ?? $salasIncluidas)));
     $rondas = min(20, max($rondasIncluidas, (int) ($paquete['rondas'] ?? $rondasIncluidas)));
@@ -227,7 +227,7 @@ Route::middleware(['auth', 'verified'])->group(function () use ($obtenerTarifas,
             'modalidad' => ['nullable', 'string', 'max:40'],
             'salas' => ['nullable', 'integer', 'min:1', 'max:20'],
             'rondas' => ['nullable', 'integer', 'min:1', 'max:99'],
-            'cartones' => ['nullable', 'integer', 'min:1', 'max:2000'],
+            'cartones' => ['nullable', 'integer', 'min:1', 'max:5000'],
             'dias' => ['nullable', 'integer', 'min:0', 'max:30'],
             'nombre_sala' => ['nullable', 'string', 'max:150'],
         ]);

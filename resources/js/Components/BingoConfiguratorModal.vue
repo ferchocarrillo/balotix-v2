@@ -31,30 +31,32 @@ const props = defineProps({
 const emit = defineEmits(['close', 'continuar', 'activarDemo']);
 
 const minSalas = computed(() => Math.max(1, Number(props.tarifas.salas_incluidas || 1)));
-const minRondas = computed(() => Math.max(1, Number(props.tarifas.rondas_incluidas || 1)));
-const minCartones = computed(() => Math.max(10, Number(props.tarifas.cartones_incluidos || 10)));
-const maxCartones = computed(() => Math.max(minCartones.value, Number(props.tarifas.max_cartones_escala || 5000)));
+const minRondas = computed(() => 1);
+const minCartones = computed(() => 10);
+const maxCartones = computed(() => Math.max(5000, Number(props.tarifas.max_cartones_escala || 5000)));
 const maxRondas = computed(() => Math.max(minRondas.value, Number(props.tarifas.max_rondas_por_sala || 5)));
 const maxDias = computed(() => Math.max(1, Number(props.tarifas.max_dias_vigencia || 3)));
+
+const precioBase = computed(() => Number(props.tarifas.precio_base) || 10000);
+const precioSalaExtra = computed(() => Number(props.tarifas.precio_sala_extra) || 15000);
+const precioRondaExtra = computed(() => Number(props.tarifas.precio_ronda_extra) || 4000);
 const precioBloqueCartones = computed(() =>
-    Number(props.tarifas.precio_bloque_cartones ?? props.tarifas.precio_carton_extra ?? 10000)
+    Number(props.tarifas.precio_bloque_cartones) || Number(props.tarifas.precio_carton_extra) || 10000
 );
+const precioDiaExtra = computed(() => Number(props.tarifas.precio_dia_extra) || 5000);
 
 const modalidad = ref('evento');
-const salas = ref(minSalas.value);
-const rondas = ref(minRondas.value);
+const salas = ref(1);
+const rondas = ref(1);
 const dias = ref(1);
 const mostrarTutorial = ref(false);
 
-// Selectores modulares en múltiplos de 10 (arranca en 10 cartones incluidos)
+// Selectores modulares: inicia en 10 cartones (Miles: 0, Centenas: 0, Decenas: 10)
 const miles = ref(0);
 const centenas = ref(0);
 const decenas = ref(10);
 
-const opcionesMiles = computed(() => {
-    const lista = [0, 1000, 2000, 3000, 4000, 5000];
-    return lista.filter((m) => m <= maxCartones.value);
-});
+const opcionesMiles = [0, 1000, 2000, 3000, 4000, 5000];
 const opcionesCentenas = [0, 100, 200, 300, 400, 500, 600, 700, 800, 900];
 const opcionesDecenas = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90];
 
@@ -66,14 +68,8 @@ const cartones = computed(() => {
 
 const tutorialUrl = computed(() => props.tarifas.tutorial_video_url || '/videos/tutorial-organizador.mp4');
 
-watch(minSalas, (val) => {
-    if (salas.value < val) salas.value = val;
-});
-watch(minRondas, (val) => {
-    if (rondas.value < val) rondas.value = val;
-});
-watch(cartones, (val) => {
-    if (val === minCartones.value && miles.value === 0 && centenas.value === 0 && decenas.value === 0) {
+watch([miles, centenas, decenas], ([m, c, d]) => {
+    if ((Number(m) || 0) === 0 && (Number(c) || 0) === 0 && (Number(d) || 0) === 0) {
         decenas.value = 10;
     }
 });
@@ -81,14 +77,14 @@ watch(cartones, (val) => {
 const opcionesDias = computed(() => {
     const lista = [
         { value: 1, label: '1 día (24 horas desde el inicio)' },
-        { value: 2, label: `2 días (+${formatoCOP(props.tarifas.precio_dia_extra)} pre-registro)` },
-        { value: 3, label: `3 días máx. (+${formatoCOP(props.tarifas.precio_dia_extra * 2)} pre-registro)` },
+        { value: 2, label: `2 días (+${formatoCOP(precioDiaExtra.value)} pre-registro)` },
+        { value: 3, label: `3 días máx. (+${formatoCOP(precioDiaExtra.value * 2)} pre-registro)` },
     ];
     return lista.filter((item) => item.value <= maxDias.value);
 });
 
 const bloquesExtraCartones = computed(() =>
-    Math.floor(Math.max(0, cartones.value - minCartones.value) / 10)
+    Math.max(0, Math.floor((cartones.value - minCartones.value) / 10))
 );
 
 const desgloseAdicionales = computed(() => {
@@ -97,20 +93,20 @@ const desgloseAdicionales = computed(() => {
     }
 
     const items = [];
-    const extraSalas = Math.max(0, salas.value - minSalas.value);
-    const extraRondas = Math.max(0, rondas.value - minRondas.value);
-    const extraDias = Math.max(0, dias.value - 1);
+    const extraSalas = Math.max(0, Number(salas.value) - minSalas.value);
+    const extraRondas = Math.max(0, Number(rondas.value) - minRondas.value);
+    const extraDias = Math.max(0, Number(dias.value) - 1);
 
     if (extraSalas > 0) {
         items.push({
             label: `+${extraSalas} sala(s) adicional(es)`,
-            valor: extraSalas * Number(props.tarifas.precio_sala_extra || 0),
+            valor: extraSalas * precioSalaExtra.value,
         });
     }
     if (extraRondas > 0) {
         items.push({
             label: `+${extraRondas} ronda(s) adicional(es)`,
-            valor: extraRondas * Number(props.tarifas.precio_ronda_extra || 0),
+            valor: extraRondas * precioRondaExtra.value,
         });
     }
     if (bloquesExtraCartones.value > 0) {
@@ -123,7 +119,7 @@ const desgloseAdicionales = computed(() => {
     if (extraDias > 0) {
         items.push({
             label: `+${extraDias} día(s) extra de vigencia`,
-            valor: extraDias * Number(props.tarifas.precio_dia_extra || 0),
+            valor: extraDias * precioDiaExtra.value,
         });
     }
 
@@ -132,11 +128,11 @@ const desgloseAdicionales = computed(() => {
 
 const totalCalculado = computed(() => {
     if (modalidad.value === 'mensual') {
-        return Number(props.tarifas.precio_plan_mensual || 150000);
+        return Number(props.tarifas.precio_plan_mensual) || 150000;
     }
 
     const sumaExtras = desgloseAdicionales.value.reduce((acc, item) => acc + item.valor, 0);
-    return Number(props.tarifas.precio_base || 10000) + sumaExtras;
+    return precioBase.value + sumaExtras;
 });
 
 const formatoCOP = (valor) => {
@@ -224,7 +220,7 @@ const enviarConfiguracion = () => {
                 <div>
                     <div class="flex justify-between text-xs mb-1">
                         <span class="text-slate-300">Salas simultáneas</span>
-                        <span class="text-slate-500">Mín. {{ minSalas }} ({{ formatoCOP(tarifas.precio_sala_extra) }}
+                        <span class="text-slate-500">Mín. {{ minSalas }} ({{ formatoCOP(precioSalaExtra) }}
                             extra)</span>
                     </div>
                     <input v-model.number="salas" type="number" :min="minSalas" max="20"
@@ -235,7 +231,7 @@ const enviarConfiguracion = () => {
                     <div class="flex justify-between text-xs mb-1">
                         <span class="text-slate-300">Rondas por sala</span>
                         <span class="text-slate-500">Mín. {{ minRondas }} · Máx. {{ maxRondas }} ({{
-                            formatoCOP(tarifas.precio_ronda_extra) }} c/u)</span>
+                            formatoCOP(precioRondaExtra) }} c/u)</span>
                     </div>
                     <input v-model.number="rondas" type="number" :min="minRondas" :max="maxRondas"
                         class="w-full bg-[#111827] border border-slate-800 rounded-xl px-4 py-2 text-sm focus:border-blue-500 focus:outline-none" />
@@ -356,7 +352,7 @@ const enviarConfiguracion = () => {
                     <div class="flex justify-between gap-2 text-slate-300">
                         <span>Paquete base ({{ minSalas }} sala · {{ minRondas }} ronda · {{ minCartones }}
                             cart.)</span>
-                        <span class="font-mono shrink-0">{{ formatoCOP(tarifas.precio_base) }}</span>
+                        <span class="font-mono shrink-0">{{ formatoCOP(precioBase) }}</span>
                     </div>
                     <div v-for="(extra, idx) in desgloseAdicionales" :key="idx"
                         class="flex justify-between gap-2 text-emerald-300">
