@@ -44,6 +44,18 @@ class PublicBingoLobbyController extends Controller
             : round($basePrice * $quantity, 2);
     }
 
+    private function canSwapBeforeRoundOne(BingoRoom $room): bool
+    {
+        $currentRound = (int) ($room->current_round ?? 1);
+        $status = (string) ($room->status ?? 'ready');
+        $drawnCount = is_array($room->drawn_balls) ? count($room->drawn_balls) : 0;
+
+        return $currentRound === 1
+            && $status !== 'live'
+            && $status !== 'finished'
+            && $drawnCount === 0;
+    }
+
     public function show(Request $request, string $code)
     {
         $room = BingoRoom::with('admin:id,name')
@@ -72,6 +84,23 @@ class PublicBingoLobbyController extends Controller
                     ? ($totalPaid > 0 ? 'partial' : 'pending')
                     : 'approved';
 
+                $swapUsed = false;
+                $cards = collect();
+
+                foreach ($orders as $order) {
+                    $order->setRelation('room', $room);
+                    if ($order->getSwapState()['used'] ?? false) {
+                        $swapUsed = true;
+                    }
+                    foreach ($order->cards as $card) {
+                        $cards->push($card);
+                    }
+                }
+
+                $canSwapCard = $overallStatus === 'approved'
+                    && $this->canSwapBeforeRoundOne($room)
+                    && ! $swapUsed;
+
                 $playerSummary = [
                     'player_name' => $orders->first()->player_name,
                     'player_phone' => $orders->first()->player_phone,
@@ -81,7 +110,9 @@ class PublicBingoLobbyController extends Controller
                     'balance_due' => $balanceDue,
                     'overall_status' => $overallStatus,
                     'orders' => $orders,
-                    'cards' => $orders->flatMap->cards->values(),
+                    'cards' => $cards->values(),
+                    'can_swap_card' => $canSwapCard,
+                    'swap_used' => $swapUsed,
                 ];
             } else {
                 $playerSummary = [

@@ -34,6 +34,58 @@ const props = defineProps({
 const page = usePage();
 const patternsCatalog = computed(() => page.props.bingoPatternsCatalog || {});
 
+// Resumen local de jugador y cartones para aplicar el cambio único en caché antes de entrar a jugar
+const localPlayerSummary = ref(props.playerSummary ? { ...props.playerSummary } : null);
+watch(
+    () => props.playerSummary,
+    (next) => {
+        localPlayerSummary.value = next ? { ...next } : null;
+    },
+    { deep: true }
+);
+
+const TAB_TOKEN_STORAGE_KEY = `balotix_tab_token_${props.room.code}`;
+const getOrCreateTabToken = () => {
+    if (typeof window === 'undefined') return '';
+    let token = window.sessionStorage.getItem(TAB_TOKEN_STORAGE_KEY);
+    if (!token) {
+        token = `${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+        window.sessionStorage.setItem(TAB_TOKEN_STORAGE_KEY, token);
+    }
+    return token;
+};
+const tabToken = ref(getOrCreateTabToken());
+
+const showSwapModal = ref(false);
+const swappingCard = ref(false);
+const swapReason = ref('missing_lucky_number');
+const swapTargetCardId = ref(null);
+const luckyNumberInput = ref('');
+const dislikedNumberInput = ref('');
+
+const SWAP_REASONS = [
+    {
+        key: 'missing_lucky_number',
+        label: 'No está mi número de la suerte',
+        desc: 'Elige tu número favorito y generamos un cartón que lo incluya.',
+    },
+    {
+        key: 'dislike_number',
+        label: 'No me gusta un número que aparece',
+        desc: 'Indica el número que quieres evitar y generamos el cartón sin ese número.',
+    },
+    {
+        key: 'repeated_numbers',
+        label: 'Se repiten los números muchas veces',
+        desc: 'Genera una combinación nueva con distinta distribución.',
+    },
+    {
+        key: 'other_combination',
+        label: 'Otro motivo / Prefiero cambiarlo',
+        desc: 'Solicita una nueva combinación antes de que inicie la Ronda 1.',
+    },
+];
+
 // Modal de Video Tutorial ("Cómo jugar")
 const showTutorialModal = ref(false);
 const tutorialVideoSrc = computed(
@@ -241,6 +293,94 @@ const canEnterTable = computed(() => {
     return secondsRemainingToStart.value <= PRE_OPEN_SECONDS;
 });
 
+// Cambio único antes de que inicie la Ronda 1 (disponible en esta vista previa antes de entrar a jugar)
+const isPreRoundOneSwapAvailable = computed(() => {
+    const summary = localPlayerSummary.value;
+    if (!summary || summary.not_found) return false;
+    if (summary.overall_status !== 'approved') return false;
+    if (summary.swap_used) return false;
+    if (props.room.status === 'live' || props.room.status === 'finished') return false;
+    if (Number(props.room.current_round || 1) !== 1) return false;
+    if (hasDrawnBalls.value) return false;
+    return Boolean(summary.can_swap_card ?? true);
+});
+
+watch(isPreRoundOneSwapAvailable, (available) => {
+    if (!available) {
+        showSwapModal.value = false;
+    }
+});
+
+const openSwapModalForCard = (cardId = null) => {
+    if (!isPreRoundOneSwapAvailable.value) return;
+    const cards = Array.isArray(localPlayerSummary.value?.cards) ? localPlayerSummary.value.cards : [];
+    swapReason.value = 'missing_lucky_number';
+    luckyNumberInput.value = '';
+    dislikedNumberInput.value = '';
+    swapTargetCardId.value = cardId ? Number(cardId) : (cards[0]?.id ? Number(cards[0].id) : null);
+    showSwapModal.value = true;
+};
+
+const submitPreGameCardSwap = async () => {
+    if (!isPreRoundOneSwapAvailable.value || swappingCard.value) return;
+
+    const maxBall = Number(props.room.ball_type) === 90 ? 90 : 75;
+    let luckyNum = null;
+    let dislikedNum = null;
+
+    if (swapReason.value === 'missing_lucky_number') {
+        luckyNum = Number(luckyNumberInput.value);
+        if (!Number.isInteger(luckyNum) || luckyNum < 1 || luckyNum > maxBall) {
+            Swal.fire('Número inválido', `Escribe un número entre 1 y ${maxBall}.`, 'warning');
+            return;
+        }
+    } else if (swapReason.value === 'dislike_number') {
+        dislikedNum = Number(dislikedNumberInput.value);
+        if (!Number.isInteger(dislikedNum) || dislikedNum < 1 || dislikedNum > maxBall) {
+            Swal.fire('Número inválido', `Escribe el número (1 a ${maxBall}) que deseas excluir.`, 'warning');
+            return;
+        }
+    }
+
+    swappingCard.value = true;
+    try {
+        const phoneClean = (
+            localPlayerSummary.value?.player_phone ||
+            phoneInput.value ||
+            ''
+        ).replace(/\D+/g, '');
+
+        const { data } = await axios.post(route('bingo.swap-card', props.room.code), {
+            player_phone: phoneClean,
+            tab_token: tabToken.value,
+            reason: swapReason.value,
+            card_id: swapTargetCardId.value || null,
+            lucky_number: luckyNum,
+            disliked_number: dislikedNum,
+        });
+
+        if (localPlayerSummary.value) {
+            localPlayerSummary.value = {
+                ...localPlayerSummary.value,
+                cards: Array.isArray(data.cards) ? data.cards : localPlayerSummary.value.cards,
+                can_swap_card: false,
+                swap_used: true,
+            };
+        }
+
+        showSwapModal.value = false;
+        Swal.fire('¡Cartón actualizado!', data.message || 'Se generó tu nuevo cartón para esta partida.', 'success');
+    } catch (err) {
+        Swal.fire(
+            'No se pudo cambiar',
+            err.response?.data?.message || 'El cambio ya no está disponible.',
+            'warning'
+        );
+    } finally {
+        swappingCard.value = false;
+    }
+};
+
 const tableUnlockCountdownText = computed(() => {
     const secsToUnlock = Math.max(0, secondsRemainingToStart.value - PRE_OPEN_SECONDS);
     const d = Math.floor(secsToUnlock / 86400);
@@ -323,7 +463,7 @@ const activePreviewPattern = computed(() => {
 const castPatternVote = async (patternKey) => {
     previewVoteKey.value = patternKey;
 
-    const cleanPhone = (props.playerSummary?.player_phone || phoneInput.value || '').replace(/\D+/g, '');
+    const cleanPhone = (localPlayerSummary.value?.player_phone || phoneInput.value || '').replace(/\D+/g, '');
     if (!cleanPhone) {
         Swal.fire(
             'Identifica tu cartón',
@@ -373,7 +513,7 @@ onMounted(() => {
         }
     }, 1000);
 
-    if (props.playerSummary && cardsSectionRef.value) {
+    if (localPlayerSummary.value && cardsSectionRef.value) {
         setTimeout(() => {
             cardsSectionRef.value.scrollIntoView({ behavior: 'smooth' });
         }, 200);
@@ -801,14 +941,14 @@ const tickerItems = computed(() => {
                             </button>
                         </form>
 
-                        <div v-if="playerSummary">
-                            <div v-if="playerSummary.not_found"
+                        <div v-if="localPlayerSummary">
+                            <div v-if="localPlayerSummary.not_found"
                                 class="p-3 rounded-xl border border-slate-800 bg-[#0E1525] text-xs text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                 <span>No encontramos cartones registrados con <strong>{{
-                                    playerSummary.searched_phone
+                                    localPlayerSummary.searched_phone
                                         }}</strong>.</span>
                                 <button type="button"
-                                    @click="activeTab = 'reserve'; reserveForm.player_phone = playerSummary.searched_phone"
+                                    @click="activeTab = 'reserve'; reserveForm.player_phone = localPlayerSummary.searched_phone"
                                     class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-center">
                                     Apartar cartones ahora →
                                 </button>
@@ -819,45 +959,45 @@ const tickerItems = computed(() => {
                                     class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-[#0E1525] border border-slate-800">
                                     <div>
                                         <p class="text-[11px] text-slate-400">Jugador Registrado</p>
-                                        <p class="text-sm font-bold text-white">{{ playerSummary.player_name }}</p>
-                                        <p class="text-xs text-slate-400">{{ playerSummary.player_phone }}</p>
+                                        <p class="text-sm font-bold text-white">{{ localPlayerSummary.player_name }}</p>
+                                        <p class="text-xs text-slate-400">{{ localPlayerSummary.player_phone }}</p>
                                     </div>
 
                                     <div>
                                         <p class="text-[11px] text-slate-400">Cantidad de Cartones</p>
-                                        <p class="text-lg font-black text-blue-400">{{ playerSummary.total_cards }}
+                                        <p class="text-lg font-black text-blue-400">{{ localPlayerSummary.total_cards }}
                                             cartón(es)</p>
                                         <p class="text-[11px] text-slate-400">Valor total: {{
-                                            formatCOP(playerSummary.total_amount)
-                                            }}</p>
+                                            formatCOP(localPlayerSummary.total_amount)
+                                        }}</p>
                                     </div>
 
                                     <div>
                                         <p class="text-[11px] text-slate-400">Estado de tu Pago</p>
                                         <div class="mt-1">
-                                            <span v-if="playerSummary.overall_status === 'approved'"
+                                            <span v-if="localPlayerSummary.overall_status === 'approved'"
                                                 class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
                                                 ✅ PAGADO 100% — LISTO
                                             </span>
-                                            <span v-else-if="playerSummary.overall_status === 'partial'"
+                                            <span v-else-if="localPlayerSummary.overall_status === 'partial'"
                                                 class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-500/20 text-blue-300 border border-blue-500/40">
-                                                ⏳ ABONADO: {{ formatCOP(playerSummary.total_paid) }}
+                                                ⏳ ABONADO: {{ formatCOP(localPlayerSummary.total_paid) }}
                                             </span>
                                             <span v-else
                                                 class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-500/20 text-amber-300 border border-amber-500/40">
                                                 ⚠️ PENDIENTE DE PAGO
                                             </span>
                                         </div>
-                                        <p v-if="playerSummary.balance_due > 0"
+                                        <p v-if="localPlayerSummary.balance_due > 0"
                                             class="text-xs text-amber-300 font-semibold mt-1">
-                                            Saldo pendiente: {{ formatCOP(playerSummary.balance_due) }}
+                                            Saldo pendiente: {{ formatCOP(localPlayerSummary.balance_due) }}
                                         </p>
                                     </div>
                                 </div>
 
-                                <div v-if="playerSummary.overall_status === 'approved'">
+                                <div v-if="localPlayerSummary.overall_status === 'approved'">
                                     <a v-if="canEnterTable" @click="unlockBrowserAudio"
-                                        :href="route('bingo.live-play', { code: room.code, phone: playerSummary.player_phone })"
+                                        :href="route('bingo.live-play', { code: room.code, phone: localPlayerSummary.player_phone })"
                                         class="block w-full text-center py-3 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-xl transition">
                                         🎮 ENTRAR A LA MESA DE JUEGO EN VIVO
                                         <span v-if="shortStartCountdownText" class="font-mono">
@@ -877,21 +1017,36 @@ const tickerItems = computed(() => {
                                     </button>
                                 </div>
 
-                                <div v-if="playerSummary.cards && playerSummary.cards.length > 0" class="space-y-3">
-                                    <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                                        Tus Cartones Oficiales Asignados ({{ playerSummary.cards.length }})
-                                    </h4>
+                                <div v-if="localPlayerSummary.cards && localPlayerSummary.cards.length > 0"
+                                    class="space-y-3">
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                                            Tus Cartones Oficiales Asignados ({{ localPlayerSummary.cards.length }})
+                                        </h4>
+                                        <button v-if="isPreRoundOneSwapAvailable" type="button"
+                                            @click="openSwapModalForCard(localPlayerSummary.cards[0]?.id)"
+                                            class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] transition shadow">
+                                            🔄 Pedir cambio de cartón (1 vez)
+                                        </button>
+                                    </div>
 
                                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                        <div v-for="card in playerSummary.cards" :key="card.id"
-                                            class="rounded-xl border-2 border-amber-500/50 bg-[#0E1525] p-3 shadow-lg">
+                                        <div v-for="card in localPlayerSummary.cards" :key="card.id"
+                                            class="rounded-xl border-2 border-amber-500/50 bg-[#0E1525] p-3 shadow-lg space-y-2">
                                             <div
-                                                class="flex items-center justify-between text-xs font-mono font-black text-amber-300 pb-2 border-b border-slate-800">
+                                                class="flex items-center justify-between gap-1 text-xs font-mono font-black text-amber-300 pb-2 border-b border-slate-800">
                                                 <span>CARTÓN</span>
                                                 <span>{{ card.serial }}</span>
                                             </div>
 
-                                            <div v-if="String(room.ball_type) === '75'" class="mt-2">
+                                            <div v-if="isPreRoundOneSwapAvailable" class="flex justify-end">
+                                                <button type="button" @click="openSwapModalForCard(card.id)"
+                                                    class="px-2 py-0.5 rounded-md bg-amber-400/20 hover:bg-amber-400/35 text-amber-300 border border-amber-400/40 font-black text-[10px] transition">
+                                                    🔄 Cambiar este cartón
+                                                </button>
+                                            </div>
+
+                                            <div v-if="String(room.ball_type) === '75'" class="mt-1">
                                                 <div
                                                     class="grid grid-cols-5 gap-1 text-center font-black text-xs text-amber-400 mb-1">
                                                     <span>B</span><span>I</span><span>N</span><span>G</span><span>O</span>
@@ -914,7 +1069,7 @@ const tickerItems = computed(() => {
                                                 </div>
                                             </div>
 
-                                            <div v-else class="mt-2 space-y-1">
+                                            <div v-else class="mt-1 space-y-1">
                                                 <div v-for="(row, rIdx) in card.grid" :key="rIdx"
                                                     class="grid grid-cols-9 gap-0.5">
                                                     <div v-for="(cell, cIdx) in row" :key="cIdx" :class="[
@@ -1025,6 +1180,87 @@ const tickerItems = computed(() => {
             </div>
         </section>
 
+        <!-- MODAL DE CAMBIO ÚNICO DE CARTÓN ANTES DE ENTRAR A JUGAR -->
+        <div v-if="showSwapModal && isPreRoundOneSwapAvailable"
+            class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            @click.self="showSwapModal = false">
+            <div class="w-full max-w-md rounded-2xl border-2 border-amber-300/70 bg-[#0B0F19] p-5 space-y-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-2 border-b border-white/15 pb-3">
+                    <div>
+                        <h3 class="text-base font-black text-white">🔄 Cambio de cartón (1 oportunidad)</h3>
+                        <p class="text-xs text-slate-400">
+                            Disponible antes de entrar a jugar y antes de iniciar la Ronda 1.
+                        </p>
+                    </div>
+                    <button type="button" @click="showSwapModal = false"
+                        class="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white text-xs font-bold">
+                        ✕
+                    </button>
+                </div>
+
+                <div class="space-y-3">
+                    <div v-if="localPlayerSummary?.cards?.length > 1" class="space-y-1">
+                        <label class="block text-[11px] font-black uppercase text-amber-300">
+                            Cartón a modificar
+                        </label>
+                        <select v-model="swapTargetCardId"
+                            class="w-full rounded-xl border border-white/20 bg-slate-900 text-white text-xs font-bold px-3 py-2">
+                            <option v-for="c in localPlayerSummary.cards" :key="c.id" :value="Number(c.id)">
+                                {{ c.serial }}
+                            </option>
+                        </select>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label class="block text-[11px] font-black uppercase text-amber-300">
+                            ¿Por qué deseas cambiar el cartón?
+                        </label>
+                        <div class="space-y-1.5">
+                            <button v-for="opt in SWAP_REASONS" :key="opt.key" type="button"
+                                @click="swapReason = opt.key" :class="[
+                                    'w-full text-left p-2.5 rounded-xl border transition',
+                                    swapReason === opt.key
+                                        ? 'border-amber-400 bg-amber-400/15 text-white'
+                                        : 'border-white/15 bg-slate-900/80 text-slate-300 hover:border-white/30'
+                                ]">
+                                <p class="text-xs font-black">{{ opt.label }}</p>
+                                <p class="text-[11px] text-slate-400">{{ opt.desc }}</p>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-if="swapReason === 'missing_lucky_number'" class="space-y-1">
+                        <label class="block text-[11px] font-black uppercase text-emerald-300">
+                            Tu número de la suerte (1 - {{ Number(room.ball_type) === 90 ? 90 : 75 }})
+                        </label>
+                        <input v-model="luckyNumberInput" type="number" :min="1"
+                            :max="Number(room.ball_type) === 90 ? 90 : 75" placeholder="Ej: 7"
+                            class="w-full rounded-xl border border-emerald-400/40 bg-slate-900 text-white text-sm font-mono px-3 py-2" />
+                    </div>
+
+                    <div v-if="swapReason === 'dislike_number'" class="space-y-1">
+                        <label class="block text-[11px] font-black uppercase text-rose-300">
+                            Número que NO quieres en el cartón (1 - {{ Number(room.ball_type) === 90 ? 90 : 75 }})
+                        </label>
+                        <input v-model="dislikedNumberInput" type="number" :min="1"
+                            :max="Number(room.ball_type) === 90 ? 90 : 75" placeholder="Ej: 13"
+                            class="w-full rounded-xl border border-rose-400/40 bg-slate-900 text-white text-sm font-mono px-3 py-2" />
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/15">
+                    <button type="button" @click="showSwapModal = false"
+                        class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs">
+                        Cancelar
+                    </button>
+                    <button type="button" :disabled="swappingCard" @click="submitPreGameCardSwap"
+                        class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-black text-xs">
+                        {{ swappingCard ? 'Generando...' : 'Generar nuevo cartón' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
         <!-- MODAL DE VIDEO TUTORIAL ("CÓMO JUGAR") -->
         <div v-if="showTutorialModal"
             class="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
@@ -1064,7 +1300,8 @@ const tickerItems = computed(() => {
                         vivo.</p>
                     <p>3. Marca las casillas de las balotas que vayan saliendo en la figura activa y presiona
                         <strong>¡CANTAR
-                            BINGO AHORA!</strong> al completar tu cartón.</p>
+                            BINGO AHORA!</strong> al completar tu cartón.
+                    </p>
                 </div>
 
                 <div class="flex justify-end">
