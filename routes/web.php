@@ -114,7 +114,7 @@ $obtenerCanalesRecaudo = fn() => [
         'tipo' => config('services.recaudo_directo.davivienda.tipo')
             ?: env('RECAUDO_DAVIVIENDA_TIPO', 'Cuenta de Ahorros'),
         'numero' => config('services.recaudo_directo.davivienda.numero')
-            ?: env('RECAUDO_DAVIVIENDA_NUMERO', '4884 4140 9684'),
+            ?: env('RECAUDO_DAVIPLATA_NUMERO', '4884 4140 9684'),
     ],
     'nequi' => [
         'numero' => config('services.recaudo_directo.nequi.numero')
@@ -276,6 +276,7 @@ Route::get('/sala/{code}/jugar', [BingoLiveController::class, 'play'])->name('bi
 Route::get('/sala/{code}/estado', [BingoLiveController::class, 'state'])->name('bingo.state');
 Route::post('/sala/{code}/heartbeat', [BingoLiveController::class, 'heartbeat'])->name('bingo.heartbeat');
 Route::post('/sala/{code}/claim-bingo', [BingoLiveController::class, 'claimBingo'])->name('bingo.claim');
+Route::post('/sala/{code}/cambiar-carton', [BingoLiveController::class, 'swapCard'])->middleware('throttle:15,1')->name('bingo.swap-card');
 Route::post('/sala/{code}/votar-patron', [BingoLiveController::class, 'votePattern'])->name('bingo.vote-pattern');
 
 // Telemetría pública de comerciales en la sala de espera (impresiones y clics CTA)
@@ -395,7 +396,6 @@ Route::middleware(['auth', 'verified'])->group(function () use (
             );
         }
 
-        // El envío OTP por WhatsApp se despacha desde la capa transaccional de WhatsApp al confirmar el proveedor/API.
         return response()->json([
             'ok' => true,
             'canal' => $canal,
@@ -618,11 +618,9 @@ Route::middleware(['auth', 'verified', 'role:Super Administrador'])
     ->prefix('admin')
     ->name('admin.')
     ->group(function () {
-        // Configuración general del sistema e interruptores de módulos
         Route::get('/settings', [SettingController::class, 'index'])->name('settings.index');
         Route::post('/settings', [SettingController::class, 'update'])->name('settings.update');
 
-        // Usuarios, Roles y Permisos (Spatie)
         Route::middleware([\Spatie\Permission\Middleware\PermissionMiddleware::using('gestionar roles y permisos')])->group(function () {
             Route::get('/users', [UserController::class, 'index'])->name('users.index');
             Route::post('/users', [UserController::class, 'store'])->name('users.store');
@@ -635,7 +633,6 @@ Route::middleware(['auth', 'verified', 'role:Super Administrador'])
             Route::post('/users/{user}/role', [RolePermissionController::class, 'assignRoleToUser'])->name('users.role.assign');
         });
 
-        // Documentos legales
         Route::get('/legal', [LegalDocumentController::class, 'index'])->name('legal.index');
         Route::post('/legal', [LegalDocumentController::class, 'store'])->name('legal.store');
         Route::delete('/legal/{legalDocument}', [LegalDocumentController::class, 'destroy'])->name('legal.destroy');
@@ -651,19 +648,14 @@ Route::middleware(['auth', 'verified'])
     ->prefix('superadmin')
     ->name('superadmin.')
     ->group(function () {
-        // Listado / gestión de salas ya creadas
         Route::get('/bingo-rooms', [BingoRoomController::class, 'index'])->name('bingo-rooms.index');
-
-        // Vista dedicada: Configurador de Salas & Estudio de Flyers
         Route::get('/bingo-rooms/create', [BingoRoomController::class, 'create'])->name('bingo-rooms.create');
-
         Route::post('/bingo-rooms', [BingoRoomController::class, 'store'])->name('bingo-rooms.store');
         Route::delete('/bingo-rooms/{bingoRoom}', [BingoRoomController::class, 'destroy'])->name('bingo-rooms.destroy');
         Route::patch('/bingo-rooms/{bingoRoom}/reassign', [BingoRoomController::class, 'reassign'])->name('bingo-rooms.reassign');
         Route::post('/bingo-rooms/{bingoRoom}/approve-manual', [BingoRoomController::class, 'approveManualPayment'])->name('bingo-rooms.approve-manual');
         Route::post('/bingo-rooms/generate-flyer', [BingoRoomController::class, 'generateFlyerCopy'])->name('bingo-rooms.generate-flyer');
 
-        // Parrilla de Comerciales en Video para Sala de Espera
         Route::get('/lobby-ads', [BingoLobbyAdController::class, 'index'])->name('lobby-ads.index');
         Route::post('/lobby-ads', [BingoLobbyAdController::class, 'store'])->name('lobby-ads.store');
         Route::patch('/lobby-ads/{lobbyAd}/toggle', [BingoLobbyAdController::class, 'toggleActive'])->name('lobby-ads.toggle');

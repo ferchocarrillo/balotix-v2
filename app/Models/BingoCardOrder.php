@@ -2,163 +2,293 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Cache;
 
 class BingoCardOrder extends Model
 {
+    use HasFactory;
+
     protected $fillable = [
         'bingo_room_id',
-        'user_id',
         'player_name',
         'player_phone',
-        'cards_quantity',
-        'amount',
-        'paid_amount',
-        'payment_method',
-        'transaction_reference',
-        'receipt_path',
+        'card_count',
+        'ball_type',
+        'amount_paid',
+        'payment_reference',
         'status',
-        'verified_by',
-        'verified_at',
-        'rejection_reason',
+        'approved_by',
+        'approved_at',
     ];
 
     protected $casts = [
-        'cards_quantity' => 'integer',
-        'amount' => 'decimal:2',
-        'paid_amount' => 'decimal:2',
-        'verified_at' => 'datetime',
+        'card_count' => 'integer',
+        'amount_paid' => 'decimal:2',
+        'approved_at' => 'datetime',
     ];
-
-    protected $appends = ['cards'];
 
     public function room(): BelongsTo
     {
         return $this->belongsTo(BingoRoom::class, 'bingo_room_id');
     }
 
-    public function verifier(): BelongsTo
+    public function approver(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'verified_by');
+        return $this->belongsTo(User::class, 'approved_by');
     }
 
-    /**
-     * Genera de forma determinística los cartones oficiales (1..cards_quantity)
-     * para esta orden (75 balotas 5x5 o 90 balotas 3x9).
-     */
-    public function getCardsAttribute(): array
+    public function getSwapCacheKey(): string
     {
-        if ($this->status !== 'approved') {
-            return [];
+        $round = max(1, (int) ($this->room?->current_round ?? 1));
+        return "balotix_card_swap_{$this->bingo_room_id}_{$this->id}_r{$round}";
+    }
+
+    public function getSwapState(): array
+    {
+        $raw = Cache::get($this->getSwapCacheKey());
+        if (!is_array($raw)) {
+            return [
+                'used' => false,
+                'reason' => null,
+                'include_number' => null,
+                'exclude_number' => null,
+                'global_salt' => 0,
+                'cards' => [],
+            ];
         }
 
-        $ballType = (string) ($this->room?->ball_type ?? '75');
-        $qty = max(1, min(4, (int) $this->cards_quantity));
+        return [
+            'used' => (bool) ($raw['used'] ?? false),
+            'reason' => $raw['reason'] ?? null,
+            'include_number' => isset($raw['include_number']) ? (int) $raw['include_number'] : null,
+            'exclude_number' => isset($raw['exclude_number']) ? (int) $raw['exclude_number'] : null,
+            'global_salt' => (int) ($raw['global_salt'] ?? 0),
+            'cards' => is_array($raw['cards'] ?? null) ? $raw['cards'] : [],
+        ];
+    }
+
+    public function applyTemporarySwap(
+        string $reason,
+        ?int $targetCardId = null,
+        ?int $includeNumber = null,
+        ?int $excludeNumber = null
+    ): array {
+        $ballType = (int) ($this->ball_type ?: ($this->room?->ball_type ?? 75));
+        $maxBall = $ballType === 90 ? 90 : 75;
+        $state = $this->getSwapState();
+
+        $cleanInclude = ($includeNumber !== null && $includeNumber >= 1 && $includeNumber <= $maxBall)
+            ? $includeNumber
+            : null;
+
+        $cleanExclude = ($excludeNumber !== null && $excludeNumber >= 1 && $excludeNumber <= $maxBall)
+            ? $excludeNumber
+            : null;
+
+        if ($cleanInclude !== null && $cleanExclude !== null && $cleanInclude === $cleanExclude) {
+            $cleanExclude = null;
+        }
+
+        $cardsMap = $state['cards'];
+        $nextGlobalSalt = (int) ($state['global_salt'] ?? 0) + 1;
+
+        if ($targetCardId !== null && $targetCardId > 0) {
+            $cardSalt = (int) ($cardsMap[$targetCardId]['salt'] ?? 0) + $nextGlobalSalt;
+            $cardsMap[$targetCardId] = [
+                'salt' => $cardSalt,
+                'include_number' => $cleanInclude,
+                'exclude_number' => $cleanExclude,
+            ];
+        } else {
+            $count = max(1, (int) $this->card_count);
+            for ($i = 1; $i <= $count; $i++) {
+                $cardId = ($this->id * 1000) + $i;
+                $cardSalt = (int) ($cardsMap[$cardId]['salt'] ?? 0) + $nextGlobalSalt;
+                $cardsMap[$cardId] = [
+                    'salt' => $cardSalt,
+                    'include_number' => $cleanInclude,
+                    'exclude_number' => $cleanExclude,
+                ];
+            }
+        }
+
+        $updatedState = [
+            'used' => true,
+            'reason' => $reason,
+            'include_number' => $cleanInclude,
+            'exclude_number' => $cleanExclude,
+            'global_salt' => $nextGlobalSalt,
+            'cards' => $cardsMap,
+        ];
+
+        Cache::put($this->getSwapCacheKey(), $updatedState, now()->addHours(12));
+
+        return $updatedState;
+    }
+
+    public function getCardsAttribute(): array
+    {
+        $count = max(1, (int) $this->card_count);
+        $ballType = (int) ($this->ball_type ?: ($this->room?->ball_type ?? 75));
+        $swapState = $this->getSwapState();
+        $cardsOverride = $swapState['cards'] ?? [];
         $cards = [];
 
-        for ($i = 1; $i <= $qty; $i++) {
-            $cardUid = ($this->id * 10) + $i;
-            $serial = sprintf('BLX-%04d-%d', $this->id, $i);
-            $seed = crc32("balotix_{$this->bingo_room_id}_{$this->id}_{$i}_{$ballType}");
+        for ($i = 1; $i <= $count; $i++) {
+            $cardId = ($this->id * 1000) + $i;
+            $override = $cardsOverride[$cardId] ?? null;
+
+            $cardSalt = (int) ($override['salt'] ?? 0);
+            $includeNum = isset($override['include_number']) ? (int) $override['include_number'] : null;
+            $excludeNum = isset($override['exclude_number']) ? (int) $override['exclude_number'] : null;
+
+            $grid = $ballType === 90
+                ? $this->build90BallGrid($i, $cardSalt, $includeNum, $excludeNum)
+                : $this->build75BallGrid($i, $cardSalt, $includeNum, $excludeNum);
 
             $cards[] = [
-                'id' => $cardUid,
+                'id' => $cardId,
                 'order_id' => $this->id,
                 'index' => $i,
-                'serial' => $serial,
-                'grid' => $ballType === '90'
-                    ? self::build90BallGrid($seed)
-                    : self::build75BallGrid($seed),
+                'serial' => sprintf('BLX-%04d-%02d', $this->id, $i),
+                'ball_type' => $ballType,
+                'grid' => $grid,
             ];
         }
 
         return $cards;
     }
 
-    private static function seededShuffle(array $items, int $seed): array
-    {
-        mt_srand($seed);
-        $count = count($items);
-        for ($i = $count - 1; $i > 0; $i--) {
-            $j = mt_rand(0, $i);
-            [$items[$i], $items[$j]] = [$items[$j], $items[$i]];
-        }
-        mt_srand();
-
-        return $items;
-    }
-
-    private static function build75BallGrid(int $seed): array
+    private function build75BallGrid(int $index, int $salt = 0, ?int $includeNum = null, ?int $excludeNum = null): array
     {
         $ranges = [
-            range(1, 15),   // B
-            range(16, 30),  // I
-            range(31, 45),  // N
-            range(46, 60),  // G
-            range(61, 75),  // O
+            [1, 15],
+            [16, 30],
+            [31, 45],
+            [46, 60],
+            [61, 75],
         ];
 
-        $cols = [];
-        foreach ($ranges as $cIdx => $pool) {
-            $picked = array_slice(self::seededShuffle($pool, $seed + ($cIdx * 97)), 0, 5);
-            sort($picked);
-            $cols[$cIdx] = $picked;
+        $columns = [];
+
+        foreach ($ranges as $colIdx => [$min, $max]) {
+            $pool = range($min, $max);
+            if ($excludeNum !== null) {
+                $pool = array_values(array_filter($pool, fn(int $n) => $n !== $excludeNum));
+            }
+
+            $seed = crc32("balotix_{$this->bingo_room_id}_{$this->id}_{$index}_75_{$colIdx}_{$salt}");
+            mt_srand($seed);
+            usort($pool, fn() => mt_rand(-1, 1));
+
+            $needed = $colIdx === 2 ? 4 : 5;
+            $selected = array_slice($pool, 0, min($needed, count($pool)));
+
+            if ($includeNum !== null && $includeNum >= $min && $includeNum <= $max && $includeNum !== $excludeNum) {
+                if (!in_array($includeNum, $selected, true)) {
+                    if (count($selected) > 0) {
+                        $selected[0] = $includeNum;
+                    } else {
+                        $selected[] = $includeNum;
+                    }
+                }
+            }
+
+            mt_srand($seed + 99);
+            usort($selected, fn() => mt_rand(-1, 1));
+
+            if ($colIdx === 2) {
+                array_splice($selected, 2, 0, ['FREE']);
+            }
+
+            $columns[$colIdx] = $selected;
         }
 
         $grid = [];
-        for ($r = 0; $r < 5; $r++) {
-            $row = [];
-            for ($c = 0; $c < 5; $c++) {
-                $row[] = ($r === 2 && $c === 2) ? 'FREE' : $cols[$c][$r];
+        for ($row = 0; $row < 5; $row++) {
+            $r = [];
+            for ($col = 0; $col < 5; $col++) {
+                $r[] = $columns[$col][$row] ?? null;
             }
-            $grid[] = $row;
+            $grid[] = $r;
         }
 
         return $grid;
     }
 
-    private static function build90BallGrid(int $seed): array
+    private function build90BallGrid(int $index, int $salt = 0, ?int $includeNum = null, ?int $excludeNum = null): array
     {
-        $colPools = [
-            range(1, 9),
-            range(10, 19),
-            range(20, 29),
-            range(30, 39),
-            range(40, 49),
-            range(50, 59),
-            range(60, 69),
-            range(70, 79),
-            range(80, 90),
+        $colRanges = [
+            [1, 9],
+            [10, 19],
+            [20, 29],
+            [30, 39],
+            [40, 49],
+            [50, 59],
+            [60, 69],
+            [70, 79],
+            [80, 90],
         ];
 
-        // 15 números en total (5 por fila, mínimo 1 por columna)
+        $seed = crc32("balotix_{$this->bingo_room_id}_{$this->id}_{$index}_90_{$salt}");
+        mt_srand($seed);
+
+        $rowCounts = [5, 5, 5];
         $colCounts = array_fill(0, 9, 1);
-        $extraCols = array_slice(self::seededShuffle(range(0, 8), $seed + 11), 0, 6);
-        foreach ($extraCols as $c) {
-            $colCounts[$c]++;
+        $remaining = 15 - 9;
+
+        $candidateCols = range(0, 8);
+        usort($candidateCols, fn() => mt_rand(-1, 1));
+
+        foreach ($candidateCols as $c) {
+            if ($remaining <= 0) break;
+            $add = min($remaining, 2);
+            $colCounts[$c] += $add;
+            $remaining -= $add;
         }
 
-        $grid = array_fill(0, 3, array_fill(0, 9, null));
-        $rowCounts = [0, 0, 0];
+        $grid = [
+            array_fill(0, 9, null),
+            array_fill(0, 9, null),
+            array_fill(0, 9, null),
+        ];
 
-        // Primero columnas con 2 números, luego las de 1
-        $orderedCols = range(0, 8);
-        usort($orderedCols, fn($a, $b) => $colCounts[$b] <=> $colCounts[$a]);
+        foreach ($colRanges as $c => [$min, $max]) {
+            $cnt = $colCounts[$c] ?? 1;
+            $pool = range($min, $max);
+            if ($excludeNum !== null) {
+                $pool = array_values(array_filter($pool, fn(int $n) => $n !== $excludeNum));
+            }
 
-        foreach ($orderedCols as $c) {
-            $need = $colCounts[$c];
-            $nums = array_slice(self::seededShuffle($colPools[$c], $seed + ($c * 53)), 0, $need);
+            usort($pool, fn() => mt_rand(-1, 1));
+            $nums = array_slice($pool, 0, min($cnt, count($pool)));
+
+            if ($includeNum !== null && $includeNum >= $min && $includeNum <= $max && $includeNum !== $excludeNum) {
+                if (!in_array($includeNum, $nums, true) && count($nums) > 0) {
+                    $nums[0] = $includeNum;
+                }
+            }
+
             sort($nums);
 
-            $candidateRows = [0, 1, 2];
-            usort($candidateRows, fn($r1, $r2) => $rowCounts[$r1] <=> $rowCounts[$r2]);
-            $chosenRows = array_slice($candidateRows, 0, $need);
+            $availableRows = [];
+            for ($r = 0; $r < 3; $r++) {
+                if ($rowCounts[$r] > 0) {
+                    $availableRows[] = $r;
+                }
+            }
+            usort($availableRows, fn() => mt_rand(-1, 1));
+            $chosenRows = array_slice($availableRows, 0, count($nums));
             sort($chosenRows);
 
-            foreach ($chosenRows as $idx => $r) {
-                $grid[$r][$c] = $nums[$idx];
-                $rowCounts[$r]++;
+            foreach ($chosenRows as $idxNum => $r) {
+                if (isset($nums[$idxNum])) {
+                    $grid[$r][$c] = $nums[$idxNum];
+                    $rowCounts[$r]--;
+                }
             }
         }
 

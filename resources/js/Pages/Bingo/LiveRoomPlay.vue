@@ -15,6 +15,14 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    canSwapCard: {
+        type: Boolean,
+        default: false,
+    },
+    swapUsed: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 const page = usePage();
@@ -46,6 +54,14 @@ const normalizeBallsList = (arr) => {
     return result;
 };
 
+const localCards = ref(Array.isArray(props.cards) ? [...props.cards] : []);
+watch(
+    () => props.cards,
+    (nextCards) => {
+        localCards.value = Array.isArray(nextCards) ? [...nextCards] : [];
+    }
+);
+
 const drawnBalls = ref(normalizeBallsList(props.room.drawn_balls));
 const roomStatus = ref(props.room.status || 'ready');
 const winnerSummary = ref(props.room.winner_summary || null);
@@ -54,6 +70,130 @@ const maxRounds = computed(() => Number(props.room.max_rounds_allowed || 1));
 const initialPatterns = Array.isArray(props.room.winning_patterns) ? props.room.winning_patterns : [];
 const activePattern = ref(props.room.active_pattern || initialPatterns[0] || 'full_house');
 const isDuplicateSession = ref(Boolean(props.sessionBlocked));
+const swapUsedState = ref(Boolean(props.swapUsed));
+const canSwapCardState = ref(Boolean(props.canSwapCard));
+
+// --- Modal de cambio único de cartón antes de Ronda 1 ---
+const showSwapModal = ref(false);
+const swappingCard = ref(false);
+const swapReason = ref('missing_lucky_number');
+const swapTargetCardId = ref(
+    Array.isArray(props.cards) && props.cards.length > 0 ? Number(props.cards[0].id) : null
+);
+const luckyNumberInput = ref('');
+const dislikedNumberInput = ref('');
+
+const SWAP_REASONS = [
+    {
+        key: 'missing_lucky_number',
+        label: 'No está mi número de la suerte',
+        desc: 'Elige tu número favorito y generamos un cartón que lo incluya.',
+    },
+    {
+        key: 'dislike_number',
+        label: 'No me gusta un número que aparece',
+        desc: 'Indica el número que quieres evitar y generamos el cartón sin ese número.',
+    },
+    {
+        key: 'repeated_numbers',
+        label: 'Se repiten los números muchas veces',
+        desc: 'Genera una combinación nueva con distinta distribución.',
+    },
+    {
+        key: 'other_combination',
+        label: 'Otro motivo / Prefiero cambiarlo',
+        desc: 'Solicita una nueva combinación antes de que inicie la Ronda 1.',
+    },
+];
+
+const isSwapWindowOpen = computed(
+    () =>
+        !isDuplicateSession.value &&
+        roomStatus.value !== 'live' &&
+        roomStatus.value !== 'finished' &&
+        Number(currentRound.value) === 1 &&
+        drawnBalls.value.length === 0 &&
+        !swapUsedState.value &&
+        canSwapCardState.value
+);
+
+watch(
+    localCards,
+    (next) => {
+        if (!Array.isArray(next) || next.length === 0) {
+            swapTargetCardId.value = null;
+            return;
+        }
+        const exists = next.some((c) => Number(c.id) === Number(swapTargetCardId.value));
+        if (!exists) {
+            swapTargetCardId.value = Number(next[0].id);
+        }
+    },
+    { immediate: true }
+);
+
+const openSwapModal = () => {
+    if (!isSwapWindowOpen.value) return;
+    swapReason.value = 'missing_lucky_number';
+    luckyNumberInput.value = '';
+    dislikedNumberInput.value = '';
+    if (localCards.value.length > 0) {
+        swapTargetCardId.value = Number(localCards.value[0].id);
+    }
+    showSwapModal.value = true;
+};
+
+const submitCardSwap = async () => {
+    if (!isSwapWindowOpen.value || swappingCard.value) return;
+
+    const maxBall = Number(props.room.ball_type) === 90 ? 90 : 75;
+    let luckyNum = null;
+    let dislikedNum = null;
+
+    if (swapReason.value === 'missing_lucky_number') {
+        luckyNum = Number(luckyNumberInput.value);
+        if (!Number.isInteger(luckyNum) || luckyNum < 1 || luckyNum > maxBall) {
+            Swal.fire('Número inválido', `Escribe un número entre 1 y ${maxBall}.`, 'warning');
+            return;
+        }
+    } else if (swapReason.value === 'dislike_number') {
+        dislikedNum = Number(dislikedNumberInput.value);
+        if (!Number.isInteger(dislikedNum) || dislikedNum < 1 || dislikedNum > maxBall) {
+            Swal.fire('Número inválido', `Escribe el número (1 a ${maxBall}) que deseas excluir.`, 'warning');
+            return;
+        }
+    }
+
+    swappingCard.value = true;
+    try {
+        const phoneClean = (props.playerPhone || phoneLookup.value || '').replace(/\D+/g, '');
+        const { data } = await axios.post(route('bingo.swap-card', props.room.code), {
+            player_phone: phoneClean,
+            tab_token: tabToken.value,
+            reason: swapReason.value,
+            card_id: swapTargetCardId.value || null,
+            lucky_number: luckyNum,
+            disliked_number: dislikedNum,
+        });
+
+        if (Array.isArray(data.cards)) {
+            localCards.value = data.cards;
+        }
+        swapUsedState.value = true;
+        canSwapCardState.value = false;
+        showSwapModal.value = false;
+
+        Swal.fire('¡Cartón actualizado!', data.message || 'Se generó tu nuevo cartón.', 'success');
+    } catch (err) {
+        Swal.fire(
+            'No se pudo cambiar',
+            err.response?.data?.message || 'El cambio ya no está disponible.',
+            'warning'
+        );
+    } finally {
+        swappingCard.value = false;
+    }
+};
 
 // La música de ambiente se controla localmente por cada jugador, sin bloquearse por el crupier
 const playerMusicAllowed = computed(
@@ -307,6 +447,9 @@ const speakPatternAnnouncement = (patternName) => {
 };
 
 const triggerGameStartedAlert = (customPatternName = null) => {
+    showSwapModal.value = false;
+    canSwapCardState.value = false;
+
     const patternTitle = customPatternName || activePatternDef.value?.name || 'Figura Oficial';
     gameStartNotice.value = {
         round: currentRound.value,
@@ -392,6 +535,11 @@ const applyIncomingBalls = (nextList, latestBall = null, { announce = false, fx 
     }
 
     drawnBalls.value = merged;
+
+    if (drawnBalls.value.length > 0) {
+        showSwapModal.value = false;
+        canSwapCardState.value = false;
+    }
 
     const newLast = merged.length ? merged[merged.length - 1] : null;
     const hasNewBall = newLast !== null && (merged.length !== prevLen || newLast !== prevLast);
@@ -574,11 +722,34 @@ const toggleCell = (cardId, cell) => {
 };
 
 const scrollToCard = (cardId) => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
     const el = document.getElementById(`player-card-${cardId}`);
-    if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    if (!el) return;
+
+    const headerEl = document.querySelector('header');
+    const footerEl = document.querySelector('footer');
+
+    const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 0;
+    const footerHeight = footerEl ? footerEl.getBoundingClientRect().height : 0;
+
+    const visibleTop = headerHeight + 8;
+    const visibleBottom = window.innerHeight - footerHeight - 12;
+    const visibleHeight = Math.max(120, visibleBottom - visibleTop);
+
+    const rect = el.getBoundingClientRect();
+    const elementCenterInPage = window.scrollY + rect.top + (rect.height / 2);
+    const desiredCenterInPage = visibleTop + (visibleHeight / 2);
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+
+    const targetScrollY = Math.min(
+        maxScroll,
+        Math.max(0, elementCenterInPage - desiredCenterInPage)
+    );
+
+    window.scrollTo({
+        top: targetScrollY,
+        behavior: 'smooth',
+    });
 };
 
 const getUnmarkedMatchesCount = (card) => {
@@ -599,10 +770,10 @@ const getUnmarkedMatchesCount = (card) => {
 const dismissedUnmarkedCount = ref(0);
 
 const unmarkedDistinctNumbers = computed(() => {
-    if (!Array.isArray(props.cards) || props.cards.length === 0) return [];
+    if (!Array.isArray(localCards.value) || localCards.value.length === 0) return [];
     const distinct = new Set();
 
-    for (const card of props.cards) {
+    for (const card of localCards.value) {
         if (!Array.isArray(card.grid)) continue;
         for (let rIdx = 0; rIdx < card.grid.length; rIdx++) {
             const row = card.grid[rIdx] || [];
@@ -779,8 +950,8 @@ const checkCardComplete = (card) => getRemainingCellsCount(card) === 0;
 
 const winningCard = computed(() => {
     if (roomStatus.value === 'finished' || isDuplicateSession.value) return null;
-    if (!props.cards || props.cards.length === 0) return null;
-    return props.cards.find((card) => checkCardComplete(card)) || null;
+    if (!localCards.value || localCards.value.length === 0) return null;
+    return localCards.value.find((card) => checkCardComplete(card)) || null;
 });
 
 const winnerMillis = computed(() => {
@@ -801,8 +972,8 @@ const winnerMillis = computed(() => {
 });
 
 const cardRemainingStats = computed(() => {
-    if (!Array.isArray(props.cards)) return [];
-    return props.cards.map((card, index) => ({
+    if (!Array.isArray(localCards.value)) return [];
+    return localCards.value.map((card, index) => ({
         id: card.id,
         label: `Cartón ${index + 1}`,
         missing: getRemainingCellsCount(card),
@@ -1198,7 +1369,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                            }}s</strong>.
+                                }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"
@@ -1240,13 +1411,20 @@ onUnmounted(() => {
                 <!-- Sala Activa -->
                 <template v-else>
                     <div v-if="playerName || playerPhone"
-                        class="flex items-center justify-between text-[11px] px-3 py-1.5 rounded-xl border border-white/25 bg-[#0B0F19]/80 backdrop-blur-md shadow-[0_0_16px_rgba(255,255,255,0.08)] text-slate-300">
+                        class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-3 py-1.5 rounded-xl border border-white/25 bg-[#0B0F19]/80 backdrop-blur-md shadow-[0_0_16px_rgba(255,255,255,0.08)] text-slate-300">
                         <span>Jugador: <strong class="text-white">{{ playerName || 'Participante' }}</strong></span>
-                        <span class="font-mono text-slate-200">{{ playerPhone }}</span>
+                        <div class="flex items-center gap-2">
+                            <button v-if="isSwapWindowOpen && localCards.length > 0" type="button"
+                                @click="openSwapModal"
+                                class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] transition shadow">
+                                🔄 Pedir cambio de cartón (1 vez)
+                            </button>
+                            <span class="font-mono text-slate-200">{{ playerPhone }}</span>
+                        </div>
                     </div>
 
                     <!-- LEYENDA RÁPIDA DE COLORES DEL PATRÓN -->
-                    <div v-if="cards && cards.length > 0 && maxBalls === 75"
+                    <div v-if="localCards && localCards.length > 0 && maxBalls === 75"
                         class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#0B0F19]/80 border border-white/15 text-[10px]">
                         <div class="flex items-center gap-1.5">
                             <span
@@ -1310,7 +1488,7 @@ onUnmounted(() => {
                         </div>
                     </div>
 
-                    <div v-if="!cards || cards.length === 0"
+                    <div v-if="!localCards || localCards.length === 0"
                         class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md p-5 text-center space-y-3 ring-1 ring-white/80 shadow-[0_0_24px_rgba(255,255,255,0.14)] max-w-3xl mx-auto">
                         <p class="text-sm font-bold text-white">Ingresa tu WhatsApp aprobado para cargar tus cartones
                         </p>
@@ -1324,7 +1502,7 @@ onUnmounted(() => {
                     </div>
 
                     <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
-                        <div v-for="card in cards" :key="card.id" :id="`player-card-${card.id}`" :class="[
+                        <div v-for="card in localCards" :key="card.id" :id="`player-card-${card.id}`" :class="[
                             'rounded-2xl border-2 p-2.5 transition backdrop-blur-md scroll-mt-32',
                             checkCardComplete(card)
                                 ? 'border-emerald-300 bg-emerald-950/45 ring-2 ring-emerald-400/70 shadow-[0_0_30px_rgba(16,185,129,0.45)]'
@@ -1397,6 +1575,84 @@ onUnmounted(() => {
             </template>
         </main>
 
+        <!-- MODAL CAMBIO ÚNICO DE CARTÓN ANTES DE RONDA 1 -->
+        <div v-if="showSwapModal && isSwapWindowOpen"
+            class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="w-full max-w-md rounded-2xl border-2 border-amber-300/70 bg-[#0B0F19] p-5 space-y-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-2 border-b border-white/15 pb-3">
+                    <div>
+                        <h3 class="text-base font-black text-white">🔄 Cambio de cartón (1 oportunidad)</h3>
+                        <p class="text-xs text-slate-400">
+                            Disponible solo antes de que inicie la Ronda 1.
+                        </p>
+                    </div>
+                    <button type="button" @click="showSwapModal = false"
+                        class="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white text-xs font-bold">
+                        ✕
+                    </button>
+                </div>
+
+                <div class="space-y-3">
+                    <div v-if="localCards.length > 1" class="space-y-1">
+                        <label class="block text-[11px] font-black uppercase text-amber-300">
+                            Cartón a modificar
+                        </label>
+                        <select v-model="swapTargetCardId"
+                            class="w-full rounded-xl border border-white/20 bg-slate-900 text-white text-xs font-bold px-3 py-2">
+                            <option v-for="c in localCards" :key="c.id" :value="Number(c.id)">
+                                {{ c.serial }}
+                            </option>
+                        </select>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label class="block text-[11px] font-black uppercase text-amber-300">
+                            ¿Por qué deseas cambiar el cartón?
+                        </label>
+                        <div class="space-y-1.5">
+                            <button v-for="opt in SWAP_REASONS" :key="opt.key" type="button"
+                                @click="swapReason = opt.key" :class="[
+                                    'w-full text-left p-2.5 rounded-xl border transition',
+                                    swapReason === opt.key
+                                        ? 'border-amber-400 bg-amber-400/15 text-white'
+                                        : 'border-white/15 bg-slate-900/80 text-slate-300 hover:border-white/30'
+                                ]">
+                                <p class="text-xs font-black">{{ opt.label }}</p>
+                                <p class="text-[11px] text-slate-400">{{ opt.desc }}</p>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-if="swapReason === 'missing_lucky_number'" class="space-y-1">
+                        <label class="block text-[11px] font-black uppercase text-emerald-300">
+                            Tu número de la suerte (1 - {{ maxBalls }})
+                        </label>
+                        <input v-model="luckyNumberInput" type="number" :min="1" :max="maxBalls" placeholder="Ej: 7"
+                            class="w-full rounded-xl border border-emerald-400/40 bg-slate-900 text-white text-sm font-mono px-3 py-2" />
+                    </div>
+
+                    <div v-if="swapReason === 'dislike_number'" class="space-y-1">
+                        <label class="block text-[11px] font-black uppercase text-rose-300">
+                            Número que NO quieres en el cartón (1 - {{ maxBalls }})
+                        </label>
+                        <input v-model="dislikedNumberInput" type="number" :min="1" :max="maxBalls" placeholder="Ej: 13"
+                            class="w-full rounded-xl border border-rose-400/40 bg-slate-900 text-white text-sm font-mono px-3 py-2" />
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/15">
+                    <button type="button" @click="showSwapModal = false"
+                        class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs">
+                        Cancelar
+                    </button>
+                    <button type="button" :disabled="swappingCard" @click="submitCardSwap"
+                        class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-black text-xs">
+                        {{ swappingCard ? 'Generando...' : 'Generar nuevo cartón' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
         <!-- BARRA INFERIOR FIJA: REACCIONES + RADAR DE MINI-CARTONES + BOTÓN ¡CANTAR BINGO! -->
         <footer v-if="!isDuplicateSession"
             class="fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-white/25 shadow-[0_-4px_24px_rgba(0,0,0,0.65)] px-2.5 py-2 space-y-2">
@@ -1421,9 +1677,9 @@ onUnmounted(() => {
                 </div>
 
                 <!-- MINI-CARTONES FIJOS (RADAR EN TIEMPO REAL) -->
-                <div v-if="cards && cards.length > 0 && roomStatus !== 'finished'" class="grid gap-1.5"
-                    :style="{ gridTemplateColumns: `repeat(${Math.min(cards.length, 4)}, minmax(0, 1fr))` }">
-                    <button v-for="(card, idx) in cards" :key="`mini-${card.id}`" type="button"
+                <div v-if="localCards && localCards.length > 0 && roomStatus !== 'finished'" class="grid gap-1.5"
+                    :style="{ gridTemplateColumns: `repeat(${Math.min(localCards.length, 4)}, minmax(0, 1fr))` }">
+                    <button v-for="(card, idx) in localCards" :key="`mini-${card.id}`" type="button"
                         @click="scrollToCard(card.id)" :class="[
                             'rounded-xl border p-1.5 transition flex flex-col items-center gap-1 bg-[#0E1525]/95 active:scale-95',
                             checkCardComplete(card)

@@ -4,10 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Events\BingoBallDrawn;
 use App\Events\BingoPollUpdated;
+use App\Events\BingoReactionSent;
 use App\Events\BingoWinnerDeclared;
 use App\Models\BingoCardOrder;
 use App\Models\BingoRoom;
-use App\Events\BingoReactionSent;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
@@ -48,16 +48,34 @@ class BingoLiveController extends Controller
         return $this->touchPlayerPresence($roomId, '', null);
     }
 
+    private function canSwapBeforeRoundOne(BingoRoom $room): bool
+    {
+        $currentRound = (int) ($room->current_round ?? 1);
+        $status = (string) ($room->status ?? 'ready');
+        $drawnCount = is_array($room->drawn_balls) ? count($room->drawn_balls) : 0;
+
+        return $currentRound === 1
+            && $status !== 'live'
+            && $status !== 'finished'
+            && $drawnCount === 0;
+    }
+
+    private function normalizePhone(?string $phone): string
+    {
+        return preg_replace('/\D+/', '', (string) $phone) ?? '';
+    }
+
     public function play(Request $request, string $code)
     {
         $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
-        $phone = preg_replace('/\D+/', '', (string) $request->query('phone', ''));
+        $phone = $this->normalizePhone($request->query('phone', ''));
         $tabToken = trim((string) $request->query('tab_token', ''));
         $forceTakeover = $request->boolean('force');
 
         $cards = [];
         $playerName = 'Jugador';
         $sessionBlocked = false;
+        $swapUsed = false;
 
         if ($phone !== '') {
             $lockKey = "bingo_player_session_{$room->id}_{$phone}";
@@ -86,6 +104,12 @@ class BingoLiveController extends Controller
 
                 if ($orders->isNotEmpty()) {
                     $playerName = $orders->first()->player_name ?? 'Jugador';
+                    foreach ($orders as $order) {
+                        $order->setRelation('room', $room);
+                        if ($order->getSwapState()['used'] ?? false) {
+                            $swapUsed = true;
+                        }
+                    }
                     $cards = $orders->flatMap->cards->values()->all();
                 }
 
@@ -119,13 +143,146 @@ class BingoLiveController extends Controller
             'playerName' => $playerName,
             'cards' => $cards,
             'sessionBlocked' => $sessionBlocked,
+            'canSwapCard' => ! $sessionBlocked && $this->canSwapBeforeRoundOne($room) && ! $swapUsed,
+            'swapUsed' => $swapUsed,
+        ]);
+    }
+
+    public function swapCard(Request $request, string $code)
+    {
+        $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
+
+        if (! $this->canSwapBeforeRoundOne($room)) {
+            return response()->json([
+                'message' => 'El cambio de cartón solo está disponible antes de que inicie la Ronda 1.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'player_phone' => ['required', 'string', 'max:30'],
+            'tab_token' => ['nullable', 'string', 'max:120'],
+            'reason' => ['required', 'in:missing_lucky_number,dislike_number,repeated_numbers,other_combination'],
+            'card_id' => ['nullable', 'integer', 'min:1'],
+            'lucky_number' => ['nullable', 'integer', 'min:1', 'max:90'],
+            'disliked_number' => ['nullable', 'integer', 'min:1', 'max:90'],
+        ]);
+
+        $phone = $this->normalizePhone($validated['player_phone']);
+        $tabToken = trim((string) ($validated['tab_token'] ?? ''));
+
+        if ($phone === '') {
+            return response()->json([
+                'message' => 'Debes indicar tu número de WhatsApp para cambiar tu cartón.',
+            ], 422);
+        }
+
+        if ($tabToken !== '') {
+            $lockKey = "bingo_player_session_{$room->id}_{$phone}";
+            $activeSession = Cache::get($lockKey);
+
+            if ($activeSession && ($activeSession['token'] ?? '') !== $tabToken) {
+                return response()->json([
+                    'message' => 'Este número fue abierto en otra pestaña o dispositivo.',
+                ], 409);
+            }
+
+            Cache::put($lockKey, [
+                'token' => $tabToken,
+                'updated_at' => now()->timestamp,
+            ], now()->addSeconds(25));
+        }
+
+        $maxBall = (int) ($room->ball_type ?? 75) === 90 ? 90 : 75;
+        $reason = (string) $validated['reason'];
+        $targetCardId = isset($validated['card_id']) ? (int) $validated['card_id'] : null;
+
+        $includeNumber = null;
+        $excludeNumber = null;
+
+        if ($reason === 'missing_lucky_number') {
+            $num = isset($validated['lucky_number']) ? (int) $validated['lucky_number'] : null;
+            if ($num === null || $num < 1 || $num > $maxBall) {
+                return response()->json([
+                    'message' => "Ingresa un número de la suerte válido entre 1 y {$maxBall}.",
+                ], 422);
+            }
+            $includeNumber = $num;
+        } elseif ($reason === 'dislike_number') {
+            $num = isset($validated['disliked_number']) ? (int) $validated['disliked_number'] : null;
+            if ($num === null || $num < 1 || $num > $maxBall) {
+                return response()->json([
+                    'message' => "Ingresa el número que no deseas ver entre 1 y {$maxBall}.",
+                ], 422);
+            }
+            $excludeNumber = $num;
+        }
+
+        $orders = BingoCardOrder::with('room')
+            ->where('bingo_room_id', $room->id)
+            ->where('player_phone', 'like', "%{$phone}%")
+            ->where('status', 'approved')
+            ->get()
+            ->filter(fn(BingoCardOrder $o) => $this->normalizePhone($o->player_phone) === $phone);
+
+        if ($orders->isEmpty()) {
+            return response()->json([
+                'message' => 'No se encontraron cartones aprobados para este jugador en la sala.',
+            ], 404);
+        }
+
+        $targetOrder = null;
+        if ($targetCardId !== null && $targetCardId > 0) {
+            foreach ($orders as $order) {
+                $order->setRelation('room', $room);
+                foreach ($order->cards as $c) {
+                    if ((int) ($c['id'] ?? 0) === $targetCardId) {
+                        $targetOrder = $order;
+                        break 2;
+                    }
+                }
+            }
+        }
+
+        if (! $targetOrder) {
+            $targetOrder = $orders->first();
+            $targetOrder->setRelation('room', $room);
+        }
+
+        $currentSwapState = $targetOrder->getSwapState();
+        if ($currentSwapState['used'] ?? false) {
+            return response()->json([
+                'message' => 'Ya utilizaste tu único cambio de cartón permitido antes de la Ronda 1.',
+            ], 422);
+        }
+
+        $updatedState = $targetOrder->applyTemporarySwap(
+            reason: $reason,
+            targetCardId: $targetCardId,
+            includeNumber: $includeNumber,
+            excludeNumber: $excludeNumber
+        );
+
+        $cards = [];
+        foreach ($orders as $order) {
+            $order->setRelation('room', $room);
+            foreach ($order->cards as $card) {
+                $cards[] = $card;
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'message' => '¡Listo! Se generó tu nuevo cartón para esta partida.',
+            'cards' => $cards,
+            'can_swap_card' => false,
+            'swap_used' => (bool) ($updatedState['used'] ?? true),
         ]);
     }
 
     public function heartbeat(Request $request, string $code)
     {
         $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
-        $phone = preg_replace('/\D+/', '', (string) $request->input('player_phone', ''));
+        $phone = $this->normalizePhone($request->input('player_phone', ''));
         $tabToken = trim((string) $request->input('tab_token', ''));
 
         if ($phone === '') {
@@ -729,7 +886,7 @@ class BingoLiveController extends Controller
                 ], 409);
             }
 
-            $phone = preg_replace('/\D+/', '', $validated['player_phone']);
+            $phone = $this->normalizePhone($validated['player_phone']);
             $orders = BingoCardOrder::with('room')
                 ->where('bingo_room_id', $room->id)
                 ->where('player_phone', 'like', "%{$phone}%")
@@ -740,6 +897,7 @@ class BingoLiveController extends Controller
             $matchedCard = null;
 
             foreach ($orders as $order) {
+                $order->setRelation('room', $room);
                 foreach ($order->cards as $card) {
                     if ((int) $card['id'] === (int) $validated['card_id']) {
                         $matchedOrder = $order;
@@ -993,7 +1151,7 @@ class BingoLiveController extends Controller
             'pattern' => ['required', 'string', 'max:100'],
         ]);
 
-        $phone = preg_replace('/\D+/', '', $validated['player_phone']);
+        $phone = $this->normalizePhone($validated['player_phone']);
 
         $hasApprovedCards = BingoCardOrder::where('bingo_room_id', $room->id)
             ->where('player_phone', 'like', "%{$phone}%")
