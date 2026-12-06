@@ -16,18 +16,23 @@ class BingoCardOrder extends Model
         'player_name',
         'player_phone',
         'card_count',
+        'cards_quantity',
         'ball_type',
         'amount_paid',
         'payment_reference',
         'status',
         'approved_by',
         'approved_at',
+        'verified_by',
+        'verified_at',
     ];
 
     protected $casts = [
         'card_count' => 'integer',
+        'cards_quantity' => 'integer',
         'amount_paid' => 'decimal:2',
         'approved_at' => 'datetime',
+        'verified_at' => 'datetime',
     ];
 
     public function room(): BelongsTo
@@ -37,7 +42,34 @@ class BingoCardOrder extends Model
 
     public function approver(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'approved_by');
+        return $this->belongsTo(User::class, 'approved_by')->withDefault();
+    }
+
+    public function verifier(): BelongsTo
+    {
+        $foreignKey = array_key_exists('verified_by', $this->attributes)
+            ? 'verified_by'
+            : 'approved_by';
+
+        return $this->belongsTo(User::class, $foreignKey)->withDefault();
+    }
+
+    public function getCardsQuantityAttribute($value): int
+    {
+        if ($value !== null) {
+            return (int) $value;
+        }
+
+        return (int) ($this->attributes['card_count'] ?? 1);
+    }
+
+    public function getCardCountAttribute($value): int
+    {
+        if ($value !== null) {
+            return (int) $value;
+        }
+
+        return (int) ($this->attributes['cards_quantity'] ?? 1);
     }
 
     public function getSwapCacheKey(): string
