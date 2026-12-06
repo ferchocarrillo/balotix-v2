@@ -8,6 +8,8 @@ import { toPng } from 'html-to-image';
 import axios from 'axios';
 import Swal from 'sweetalert2';
 
+const BOGOTA_TZ = 'America/Bogota';
+
 const props = defineProps({
     admins: {
         type: Array,
@@ -103,13 +105,42 @@ const form = useForm({
     flyer_config: defaultFlyerConfig(),
 });
 
+const parseScheduledDate = (dateStr) => {
+    if (!dateStr) return null;
+    const raw = String(dateStr).trim();
+    // Si viene como 'YYYY-MM-DDTHH:mm' sin zona, interpretarlo en America/Bogota (-05:00)
+    const hasExplicitTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+    const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw) && !hasExplicitTz
+        ? `${raw}:00-05:00`
+        : raw;
+    const d = new Date(normalized);
+    return Number.isNaN(d.getTime()) ? null : d;
+};
+
+const toBogotaDatetimeLocal = (dateStr) => {
+    const d = parseScheduledDate(dateStr);
+    if (!d) return '';
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: BOGOTA_TZ,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).formatToParts(d);
+
+    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+    return `${map.year}-${map.month}-${map.day}T${map.hour}:${map.minute}`;
+};
+
 const hydrateFromRoom = (room) => {
     if (!room) return;
     createdRoom.value = room;
     selectedRoomForFlyer.value = room;
     if (room.name && !form.name) form.name = room.name;
     if (room.scheduled_at !== undefined && room.scheduled_at !== null) {
-        form.scheduled_at = String(room.scheduled_at).slice(0, 16);
+        form.scheduled_at = toBogotaDatetimeLocal(room.scheduled_at);
     }
     if (room.prize_amount !== undefined && room.prize_amount !== null) {
         form.prize_amount = Number(room.prize_amount);
@@ -310,9 +341,15 @@ const formatCOP = (val) => new Intl.NumberFormat('es-CO', {
 }).format(val || 0);
 
 const formatDateShort = (dateStr) => {
-    if (!dateStr) return '';
-    const d = new Date(dateStr);
-    return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).toUpperCase();
+    const d = parseScheduledDate(dateStr);
+    if (!d) return '';
+    return d.toLocaleDateString('es-CO', {
+        timeZone: BOGOTA_TZ,
+        day: 'numeric',
+        month: 'long',
+        hour: '2-digit',
+        minute: '2-digit',
+    }).toUpperCase();
 };
 
 const previewData = computed(() => {
@@ -600,7 +637,7 @@ const submitRoom = () => {
                         <div>
                             <h3 class="text-base font-bold text-white">Configurar Nueva Sala & Flyer</h3>
                             <p class="text-[11px] text-slate-400">
-                                {{ form.billing_type === 'internal' ? 'Autoconsumo ilimitado' : 'Orden comercial a la  medida' }}  • {{ form.ball_type }} balotas • {{ form.max_rounds_allowed }} ronda(s) • Voz: {{
+                                {{ form.billing_type === 'internal' ? 'Autoconsumo ilimitado' : 'Orden comercial a la medida' }} • {{ form.ball_type }} balotas • {{ form.max_rounds_allowed }} ronda(s) • Voz: {{
                                     form.announcer_voice === 'male' ? 'Hombre' : 'Mujer' }}
                                 <span v-if="activeRoom?.code" class="text-emerald-300 font-mono font-bold"> • Sala: {{
                                     activeRoom.code }}</span>
@@ -752,7 +789,7 @@ const submitRoom = () => {
                                             class="mt-1 block w-full rounded-xl border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.3)] bg-[#0E1525] text-white text-sm" />
                                         <span class="text-[10px] text-slate-400">{{
                                             formatCOP(safePricingRule.price_per_round)
-                                        }} / ronda</span>
+                                            }} / ronda</span>
                                     </div>
 
                                     <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-200">
@@ -765,7 +802,7 @@ const submitRoom = () => {
                                         <span class="text-[11px] text-slate-400 mr-2">Total Orden:</span>
                                         <span class="text-base font-black text-blue-300">{{
                                             formatCOP(calculatedOrderTotal)
-                                        }}</span>
+                                            }}</span>
                                     </div>
                                 </div>
                             </div>
@@ -832,7 +869,7 @@ const submitRoom = () => {
                                         :disabled="isGeneratingAi || !canGenerateWhatsappAi"
                                         class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed border border-white/70 transition">
                                         <span>{{ isGeneratingAi ? 'Redactando...' : '✨ Generar WhatsApp con IA'
-                                            }}</span>
+                                        }}</span>
                                     </button>
                                 </div>
                                 <textarea v-model="form.flyer_whatsapp_copy" rows="2"
@@ -923,7 +960,7 @@ const submitRoom = () => {
                                     <p class="text-[11px] text-slate-400">
                                         <template v-if="canGenerateWhatsappAi">
                                             Sala activa <strong class="font-mono text-emerald-300">{{ activeRoom.code
-                                                }}</strong> — genera el mensaje de WhatsApp con IA y descarga el PNG
+                                            }}</strong> — genera el mensaje de WhatsApp con IA y descarga el PNG
                                         </template>
                                         <template v-else>
                                             Crea la sala primero para habilitar la generación de mensaje WhatsApp con IA

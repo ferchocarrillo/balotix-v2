@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BingoPricingRule;
 use App\Models\BingoRoom;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -119,6 +120,10 @@ class BingoRoomController extends Controller
 
         $assignedAdminId = $validated['admin_id'] ?: $request->user()->id;
 
+        $scheduledAt = ! empty($validated['scheduled_at'])
+            ? Carbon::parse($validated['scheduled_at'], config('app.timezone'))
+            : null;
+
         BingoRoom::create([
             'name' => $validated['name'],
             'created_by' => $request->user()->id,
@@ -150,7 +155,7 @@ class BingoRoomController extends Controller
             'auto_draw_seconds' => $validated['auto_draw_seconds'] ?? 5,
             'announcer_voice' => $validated['announcer_voice'],
             'status' => $isExempt ? 'ready' : 'pending_payment',
-            'scheduled_at' => $validated['scheduled_at'] ?? null,
+            'scheduled_at' => $scheduledAt,
         ]);
 
         return redirect()->route('superadmin.bingo-rooms.index');

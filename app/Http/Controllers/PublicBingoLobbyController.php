@@ -150,6 +150,11 @@ class PublicBingoLobbyController extends Controller
             4 => $this->calculatePackagePrice($room, 4),
         ];
 
+        $appTimezone = config('app.timezone', 'America/Bogota');
+        $scheduledAtIso = $room->scheduled_at
+            ? $room->scheduled_at->copy()->timezone($appTimezone)->toIso8601String()
+            : null;
+
         return Inertia::render('Bingo/PublicRoomEntry', [
             'room' => [
                 'id' => $room->id,
@@ -161,7 +166,7 @@ class PublicBingoLobbyController extends Controller
                 'current_round' => (int) ($room->current_round ?? 1),
                 'winning_patterns' => $room->winning_patterns ?? [],
                 'drawn_balls' => $room->drawn_balls ?? [],
-                'scheduled_at' => $room->scheduled_at?->toIso8601String(),
+                'scheduled_at' => $scheduledAtIso,
                 'prize_amount' => $room->prize_amount,
                 'prize_description' => $room->prize_description,
                 'card_price' => $room->card_price,
