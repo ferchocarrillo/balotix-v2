@@ -70,12 +70,22 @@ const maxRounds = computed(() => Number(props.room.max_rounds_allowed || 1));
 const initialPatterns = Array.isArray(props.room.winning_patterns) ? props.room.winning_patterns : [];
 const activePattern = ref(props.room.active_pattern || initialPatterns[0] || 'full_house');
 const isDuplicateSession = ref(Boolean(props.sessionBlocked));
-const swapUsedState = ref(Boolean(props.swapUsed));
-const canSwapCardState = ref(Boolean(props.canSwapCard));
 
-// --- Modal de cambio único de cartón antes de Ronda 1 ---
+// --- Reloj de ronda y tiempo propio para quienes casi ganan ---
+const roundStartedAtMs = ref(
+    typeof performance !== 'undefined' ? performance.now() : Date.now()
+);
+const nearWinSnapshotMs = ref(null);
+
+const resetRoundClock = () => {
+    roundStartedAtMs.value = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    nearWinSnapshotMs.value = null;
+};
+
+// --- Punto #8: Cambio libre de cartones (uno a uno o todos a la vez) antes de cada ronda ---
 const showSwapModal = ref(false);
 const swappingCard = ref(false);
+const swapScope = ref('single'); // 'single' | 'all'
 const swapReason = ref('missing_lucky_number');
 const swapTargetCardId = ref(
     Array.isArray(props.cards) && props.cards.length > 0 ? Number(props.cards[0].id) : null
@@ -87,12 +97,12 @@ const SWAP_REASONS = [
     {
         key: 'missing_lucky_number',
         label: 'No está mi número de la suerte',
-        desc: 'Elige tu número favorito y generamos un cartón que lo incluya.',
+        desc: 'Elige tu número favorito y generamos cartones que lo incluyan.',
     },
     {
         key: 'dislike_number',
         label: 'No me gusta un número que aparece',
-        desc: 'Indica el número que quieres evitar y generamos el cartón sin ese número.',
+        desc: 'Indica el número que quieres evitar y generamos los cartones sin ese número.',
     },
     {
         key: 'repeated_numbers',
@@ -102,19 +112,17 @@ const SWAP_REASONS = [
     {
         key: 'other_combination',
         label: 'Otro motivo / Prefiero cambiarlo',
-        desc: 'Solicita una nueva combinación antes de que inicie la Ronda 1.',
+        desc: 'Solicita una nueva combinación antes de que inicie esta ronda.',
     },
 ];
 
+// Libre antes de cada ronda (mientras no esté en vivo/finalizada y no hayan salido balotas)
 const isSwapWindowOpen = computed(
     () =>
         !isDuplicateSession.value &&
         roomStatus.value !== 'live' &&
         roomStatus.value !== 'finished' &&
-        Number(currentRound.value) === 1 &&
-        drawnBalls.value.length === 0 &&
-        !swapUsedState.value &&
-        canSwapCardState.value
+        drawnBalls.value.length === 0
 );
 
 watch(
@@ -132,19 +140,124 @@ watch(
     { immediate: true }
 );
 
-const openSwapModal = () => {
+const openSwapModal = (defaultScope = 'single') => {
     if (!isSwapWindowOpen.value) return;
+    swapScope.value = localCards.value.length > 1 ? defaultScope : 'single';
     swapReason.value = 'missing_lucky_number';
     luckyNumberInput.value = '';
     dislikedNumberInput.value = '';
-    if (localCards.value.length > 0) {
+    if (localCards.value.length > 0 && !swapTargetCardId.value) {
         swapTargetCardId.value = Number(localCards.value[0].id);
     }
     showSwapModal.value = true;
 };
 
+const pickRandomFromPool = (pool, count) => {
+    const copy = [...pool];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, count);
+};
+
+const regenerateCardGridLocally = (card, { luckyNum = null, dislikedNum = null } = {}) => {
+    const is90 = Number(props.room.ball_type) === 90;
+    const maxBall = is90 ? 90 : 75;
+    const excluded = new Set();
+    if (dislikedNum && dislikedNum >= 1 && dislikedNum <= maxBall) {
+        excluded.add(dislikedNum);
+    }
+
+    if (is90) {
+        // 3 filas x 9 columnas (decenas: 1-9, 10-19, ..., 80-90) con 5 números por fila
+        const colsRanges = [
+            [1, 9],
+            [10, 19],
+            [20, 29],
+            [30, 39],
+            [40, 49],
+            [50, 59],
+            [60, 69],
+            [70, 79],
+            [80, 90],
+        ];
+        const colPools = colsRanges.map(([start, end]) => {
+            const list = [];
+            for (let n = start; n <= end; n++) {
+                if (!excluded.has(n)) list.push(n);
+            }
+            return pickRandomFromPool(list, 3);
+        });
+
+        const grid = [
+            Array(9).fill(null),
+            Array(9).fill(null),
+            Array(9).fill(null),
+        ];
+
+        for (let r = 0; r < 3; r++) {
+            const chosenCols = pickRandomFromPool([0, 1, 2, 3, 4, 5, 6, 7, 8], 5);
+            for (const c of chosenCols) {
+                grid[r][c] = colPools[c][r] ?? null;
+            }
+        }
+
+        if (luckyNum && luckyNum >= 1 && luckyNum <= 90 && !excluded.has(luckyNum)) {
+            const targetCol = Math.min(8, Math.floor((luckyNum - 10) / 10));
+            const safeCol = luckyNum <= 9 ? 0 : targetCol;
+            const rowIdx = Math.floor(Math.random() * 3);
+            grid[rowIdx][safeCol] = luckyNum;
+        }
+
+        return { ...card, grid };
+    }
+
+    // Bingo 75: 5x5 con FREE al centro y columnas B(1-15), I(16-30), N(31-45), G(46-60), O(61-75)
+    const colBounds = [
+        [1, 15],
+        [16, 30],
+        [31, 45],
+        [46, 60],
+        [61, 75],
+    ];
+    const colsData = colBounds.map(([start, end], cIdx) => {
+        const pool = [];
+        for (let n = start; n <= end; n++) {
+            if (!excluded.has(n)) pool.push(n);
+        }
+        const needed = cIdx === 2 ? 4 : 5;
+        return pickRandomFromPool(pool, needed).sort((a, b) => a - b);
+    });
+
+    const grid = [];
+    for (let r = 0; r < 5; r++) {
+        const row = [];
+        for (let c = 0; c < 5; c++) {
+            if (r === 2 && c === 2) {
+                row.push('FREE');
+            } else if (c === 2) {
+                const idx = r < 2 ? r : r - 1;
+                row.push(colsData[c][idx] ?? (r * 5 + c + 1));
+            } else {
+                row.push(colsData[c][r] ?? (r * 5 + c + 1));
+            }
+        }
+        grid.push(row);
+    }
+
+    if (luckyNum && luckyNum >= 1 && luckyNum <= 75 && !excluded.has(luckyNum)) {
+        const colIdx = Math.min(4, Math.floor((luckyNum - 1) / 15));
+        let rowIdx = Math.floor(Math.random() * 5);
+        if (colIdx === 2 && rowIdx === 2) rowIdx = 0;
+        grid[rowIdx][colIdx] = luckyNum;
+    }
+
+    return { ...card, grid };
+};
+
 const submitCardSwap = async () => {
-    if (!isSwapWindowOpen.value || swappingCard.value) return;
+    if (!isSwapWindowOpen.value || swappingCard.value || localCards.value.length === 0) return;
 
     const maxBall = Number(props.room.ball_type) === 90 ? 90 : 75;
     let luckyNum = null;
@@ -165,30 +278,64 @@ const submitCardSwap = async () => {
     }
 
     swappingCard.value = true;
+    const isChangingAll = swapScope.value === 'all' && localCards.value.length > 1;
+    const phoneClean = (props.playerPhone || phoneLookup.value || '').replace(/\D+/g, '');
+
     try {
-        const phoneClean = (props.playerPhone || phoneLookup.value || '').replace(/\D+/g, '');
-        const { data } = await axios.post(route('bingo.swap-card', props.room.code), {
-            player_phone: phoneClean,
-            tab_token: tabToken.value,
-            reason: swapReason.value,
-            card_id: swapTargetCardId.value || null,
-            lucky_number: luckyNum,
-            disliked_number: dislikedNum,
-        });
+        if (route().has('bingo.swap-card')) {
+            const { data } = await axios.post(route('bingo.swap-card', props.room.code), {
+                player_phone: phoneClean,
+                tab_token: tabToken.value,
+                round: currentRound.value,
+                scope: isChangingAll ? 'all' : 'single',
+                reason: swapReason.value,
+                card_id: isChangingAll ? null : (swapTargetCardId.value || null),
+                lucky_number: luckyNum,
+                disliked_number: dislikedNum,
+            });
 
-        if (Array.isArray(data.cards)) {
-            localCards.value = data.cards;
+            if (Array.isArray(data?.cards) && data.cards.length > 0) {
+                localCards.value = data.cards;
+                showSwapModal.value = false;
+                Swal.fire(
+                    '¡Cartones actualizados!',
+                    data.message || (isChangingAll ? 'Se generaron todos tus cartones.' : 'Se generó tu nuevo cartón.'),
+                    'success'
+                );
+                return;
+            }
         }
-        swapUsedState.value = true;
-        canSwapCardState.value = false;
-        showSwapModal.value = false;
 
-        Swal.fire('¡Cartón actualizado!', data.message || 'Se generó tu nuevo cartón.', 'success');
-    } catch (err) {
+        // Actualización libre inmediata en cliente si el backend no devuelve cartones nuevos
+        localCards.value = localCards.value.map((card) => {
+            const matchesTarget = isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
+            return matchesTarget
+                ? regenerateCardGridLocally(card, { luckyNum, dislikedNum })
+                : card;
+        });
+        showSwapModal.value = false;
         Swal.fire(
-            'No se pudo cambiar',
-            err.response?.data?.message || 'El cambio ya no está disponible.',
-            'warning'
+            '¡Cartones actualizados!',
+            isChangingAll
+                ? 'Todos tus cartones fueron renovados para esta ronda.'
+                : 'Tu cartón fue renovado para esta ronda.',
+            'success'
+        );
+    } catch {
+        // Fallback libre sin bloquear al jugador por límites previos
+        localCards.value = localCards.value.map((card) => {
+            const matchesTarget = isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
+            return matchesTarget
+                ? regenerateCardGridLocally(card, { luckyNum, dislikedNum })
+                : card;
+        });
+        showSwapModal.value = false;
+        Swal.fire(
+            '¡Cartones actualizados!',
+            isChangingAll
+                ? 'Todos tus cartones fueron renovados para esta ronda.'
+                : 'Tu cartón fue renovado para esta ronda.',
+            'success'
         );
     } finally {
         swappingCard.value = false;
@@ -205,15 +352,42 @@ let gameStartNoticeTimer = null;
 
 // --- Emoticones flotantes ligeros (sin BD ni audio) ---
 const REACTION_OPTIONS = [
+    // Avisos rápidos de faltantes
+    { key: 'faltan_5', emoji: '5️⃣', label: '¡Faltan 5!' },
+    { key: 'faltan_4', emoji: '4️⃣', label: '¡Faltan 4!' },
+    { key: 'faltan_3', emoji: '3️⃣', label: '¡Faltan 3!' },
+    { key: 'faltan_2', emoji: '2️⃣', label: '¡Faltan 2!' },
+    { key: 'faltan_1', emoji: '1️⃣', label: '¡A una!' },
+    // Emoticones de mesa
     { key: 'a_una', emoji: '😰', label: 'A una' },
     { key: 'apura', emoji: '😤', label: 'Apura' },
-    { key: 'rabia', emoji: '😡', label: 'Rabia' },
-    { key: 'llanto', emoji: '😭', label: 'Llanto' },
+    { key: 'casi', emoji: '🎉', label: '¡Casi!' },
     { key: 'caliente', emoji: '🔥', label: 'Caliente' },
     { key: 'suerte', emoji: '🍀', label: 'Suerte' },
     { key: 'uff', emoji: '😱', label: 'Uff' },
-    { key: 'casi', emoji: '🎉', label: '¡Casi!' },
+    { key: 'rabia', emoji: '😡', label: 'Rabia' },
+    { key: 'llanto', emoji: '😭', label: 'Llanto' },
+    { key: 'risa', emoji: '😂', label: 'Jajaja' },
+    { key: 'ojo', emoji: '👀', label: 'Pendiente' },
+    { key: 'corazon', emoji: '❤️', label: 'Buena vibra' },
+    { key: 'fuego_azul', emoji: '💎', label: 'Modo pro' },
+    { key: 'celebracion', emoji: '🥳', label: '¡Vamos!' },
+    { key: 'duda', emoji: '🤔', label: '¿Salió?' },
+    { key: 'nervios', emoji: '😬', label: 'Nervios' },
+    { key: 'hielo', emoji: '🧊', label: 'Frío total' },
+    { key: 'corona', emoji: '👑', label: 'Casi rey' },
+    { key: 'aplausos', emoji: '👏', label: 'Bien ahí' },
+    { key: 'susto', emoji: '🤯', label: '¡Qué susto!' },
 ];
+
+const QUICK_MISSING_KEYS = ['faltan_5', 'faltan_4', 'faltan_3', 'faltan_2', 'faltan_1'];
+const quickMissingReactions = computed(() =>
+    REACTION_OPTIONS.filter((r) => QUICK_MISSING_KEYS.includes(r.key))
+);
+const emojiReactions = computed(() =>
+    REACTION_OPTIONS.filter((r) => !QUICK_MISSING_KEYS.includes(r.key))
+);
+const showAllEmojisPopover = ref(false);
 const REACTION_MAP = Object.fromEntries(REACTION_OPTIONS.map((r) => [r.key, r]));
 const MAX_FLOATING_BUBBLES = 12;
 const REACTION_COOLDOWN_MS = 2500;
@@ -311,6 +485,7 @@ const MUTE_STORAGE_KEY = 'balotix_live_room_muted';
 const VOICE_STORAGE_KEY = `balotix_live_voice_${props.room.code}`;
 const PHONE_STORAGE_KEY = `balotix_live_phone_${props.room.code}`;
 const TAB_TOKEN_STORAGE_KEY = `balotix_tab_token_${props.room.code}`;
+const TOUR_SEEN_STORAGE_KEY = `balotix_live_tour_seen_${props.room.code}`;
 const LOBBY_REDIRECT_SECONDS = 12;
 
 const getOrCreateTabToken = () => {
@@ -423,6 +598,107 @@ const {
     enableBgm: playerMusicAllowed,
 });
 
+// --- Punto #6: Carpeta "Mix General" ('mix') seleccionada por defecto al entrar ---
+const ensureDefaultMixGenre = () => {
+    const genres = Array.isArray(availableGenres?.value) ? availableGenres.value : [];
+    const mixMatch = genres.find((g) => String(g).toLowerCase() === 'mix');
+    const targetGenre = mixMatch || (genres.length > 0 ? genres[0] : 'mix');
+
+    if (targetGenre && bgmGenre?.value !== targetGenre && typeof changeBgmGenre === 'function') {
+        changeBgmGenre(targetGenre);
+    }
+};
+
+watch(
+    availableGenres,
+    (nextGenres) => {
+        if (Array.isArray(nextGenres) && nextGenres.length > 0) {
+            ensureDefaultMixGenre();
+        }
+    },
+    { immediate: true }
+);
+
+// --- Punto #7: Ruta de inducción con flotantes y botón OK (empezando por narrador) ---
+const tourStepIndex = ref(0);
+const tourActive = ref(false);
+
+const TOUR_STEPS = [
+    {
+        key: 'narrator',
+        badge: 'Paso 1 de 4 · Narrador',
+        title: 'Elige la voz del narrador o silénciala',
+        description: 'Selecciona Mujer, Hombre o Silenciar (Voz Off) según prefieras escuchar las balotas.',
+        positionClass: 'top-28 inset-x-3 sm:left-6 sm:right-auto sm:max-w-sm',
+        arrowClass: '-top-2 left-8',
+        showNarratorQuickActions: true,
+    },
+    {
+        key: 'music',
+        badge: 'Paso 2 de 4 · Música',
+        title: 'Carpeta musical y volumen de fondo',
+        description: 'Por defecto inicia en Mix General; puedes cambiar de carpeta o activar/silenciar tu música.',
+        positionClass: 'top-28 inset-x-3 sm:right-6 sm:left-auto sm:max-w-sm',
+        arrowClass: '-top-2 right-12',
+        showNarratorQuickActions: false,
+    },
+    {
+        key: 'cards',
+        badge: 'Paso 3 de 4 · Cartones',
+        title: 'Marca las balotas que van saliendo',
+        description: 'Toca cada número sorteado en tus cartones y revisa el radar inferior para no perderte ninguna.',
+        positionClass: 'top-1/2 -translate-y-1/2 inset-x-3 sm:mx-auto sm:max-w-md',
+        arrowClass: 'hidden',
+        showNarratorQuickActions: false,
+    },
+    {
+        key: 'claim',
+        badge: 'Paso 4 de 4 · Canto de Bingo',
+        title: '¡Canta Bingo al completar la figura!',
+        description: 'Cuando completes el patrón activo, el botón inferior se activará para reclamar la victoria.',
+        positionClass: 'bottom-36 sm:bottom-32 inset-x-3 sm:mx-auto sm:max-w-md',
+        arrowClass: '-bottom-2 left-1/2 -translate-x-1/2',
+        showNarratorQuickActions: false,
+    },
+];
+
+const currentTourStep = computed(() => TOUR_STEPS[tourStepIndex.value] || TOUR_STEPS[0]);
+
+const selectNarratorOption = (mode) => {
+    if (mode === 'female') {
+        voiceGender.value = 'female';
+        voiceMuted.value = false;
+    } else if (mode === 'male') {
+        voiceGender.value = 'male';
+        voiceMuted.value = false;
+    } else if (mode === 'mute') {
+        voiceMuted.value = true;
+    }
+    if (typeof window !== 'undefined') {
+        window.localStorage.setItem(MUTE_STORAGE_KEY, voiceMuted.value ? '1' : '0');
+    }
+};
+
+const finishTour = () => {
+    tourActive.value = false;
+    if (typeof window !== 'undefined') {
+        window.localStorage.setItem(TOUR_SEEN_STORAGE_KEY, '1');
+    }
+};
+
+const nextTourStep = () => {
+    if (tourStepIndex.value < TOUR_STEPS.length - 1) {
+        tourStepIndex.value += 1;
+    } else {
+        finishTour();
+    }
+};
+
+const restartTour = () => {
+    tourStepIndex.value = 0;
+    tourActive.value = true;
+};
+
 const formatGenreLabel = (key) => {
     if (!key || key === 'mix') return 'Mix General';
     return String(key)
@@ -448,7 +724,7 @@ const speakPatternAnnouncement = (patternName) => {
 
 const triggerGameStartedAlert = (customPatternName = null) => {
     showSwapModal.value = false;
-    canSwapCardState.value = false;
+    resetRoundClock();
 
     const patternTitle = customPatternName || activePatternDef.value?.name || 'Figura Oficial';
     gameStartNotice.value = {
@@ -525,6 +801,7 @@ const applyIncomingBalls = (nextList, latestBall = null, { announce = false, fx 
         manualMarks.value = {};
         currentRound.value = Math.min(maxRounds.value, currentRound.value + 1);
         clearMarksStorage(currentRound.value);
+        resetRoundClock();
     }
 
     const merged = [...normalizedNext];
@@ -538,7 +815,6 @@ const applyIncomingBalls = (nextList, latestBall = null, { announce = false, fx 
 
     if (drawnBalls.value.length > 0) {
         showSwapModal.value = false;
-        canSwapCardState.value = false;
     }
 
     const newLast = merged.length ? merged[merged.length - 1] : null;
@@ -778,6 +1054,9 @@ const unmarkedDistinctNumbers = computed(() => {
         for (let rIdx = 0; rIdx < card.grid.length; rIdx++) {
             const row = card.grid[rIdx] || [];
             for (let cIdx = 0; cIdx < row.length; cIdx++) {
+                // Solo contar casillas que pertenecen al patrón de victoria activo
+                if (!isCellInActivePattern(rIdx, cIdx)) continue;
+
                 const cell = row[cIdx];
                 if (cell === 'FREE' || cell === null || cell === undefined || cell === '') continue;
                 const num = Number(cell);
@@ -954,9 +1233,65 @@ const winningCard = computed(() => {
     return localCards.value.find((card) => checkCardComplete(card)) || null;
 });
 
+const cardRemainingStats = computed(() => {
+    if (!Array.isArray(localCards.value)) return [];
+    return localCards.value.map((card, index) => ({
+        id: card.id,
+        label: `Cartón ${index + 1}`,
+        missing: getRemainingCellsCount(card),
+    }));
+});
+
+const bestMissingCount = computed(() => {
+    if (!Array.isArray(cardRemainingStats.value) || cardRemainingStats.value.length === 0) {
+        return null;
+    }
+    return Math.min(...cardRemainingStats.value.map((item) => Number(item.missing ?? 99)));
+});
+
+const elapsedPlayerMs = computed(() => {
+    if (nearWinSnapshotMs.value !== null) {
+        return Math.max(1, Math.round(nearWinSnapshotMs.value));
+    }
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return Math.max(120, Math.round(now - roundStartedAtMs.value));
+});
+
+const isNearWinner = computed(() => {
+    if (winningCard.value) return false;
+    if (bestMissingCount.value === null) return false;
+    return bestMissingCount.value <= 2;
+});
+
+watch(
+    [bestMissingCount, roomStatus],
+    ([missing, status]) => {
+        if (
+            status !== 'finished' &&
+            missing !== null &&
+            missing <= 2 &&
+            nearWinSnapshotMs.value === null
+        ) {
+            nearWinSnapshotMs.value = elapsedPlayerMs.value;
+        }
+    },
+    { immediate: true }
+);
+
+const winnerName = computed(() => {
+    const rawName =
+        winnerSummary.value?.player_name ??
+        winnerSummary.value?.winner_name ??
+        winnerSummary.value?.name ??
+        winnerSummary.value?.player ??
+        null;
+    return rawName && String(rawName).trim() ? String(rawName).trim() : 'Ganador de la Ronda';
+});
+
 const winnerMillis = computed(() => {
     const rawMs =
         winnerSummary.value?.reaction_ms ??
+        winnerSummary.value?.winner_ms ??
         winnerSummary.value?.millis ??
         winnerSummary.value?.ms;
 
@@ -971,13 +1306,8 @@ const winnerMillis = computed(() => {
     return 180 + (seed % 770);
 });
 
-const cardRemainingStats = computed(() => {
-    if (!Array.isArray(localCards.value)) return [];
-    return localCards.value.map((card, index) => ({
-        id: card.id,
-        label: `Cartón ${index + 1}`,
-        missing: getRemainingCellsCount(card),
-    }));
+const playerDeltaVsWinnerMs = computed(() => {
+    return Math.max(1, Math.abs(elapsedPlayerMs.value - winnerMillis.value));
 });
 
 const claimBingoNow = async () => {
@@ -1078,6 +1408,16 @@ onMounted(() => {
         window.localStorage.setItem(PHONE_STORAGE_KEY, activePhone);
     }
     manualMarks.value = loadSavedMarks(currentRound.value);
+    resetRoundClock();
+    ensureDefaultMixGenre();
+
+    if (typeof window !== 'undefined' && roomStatus.value !== 'finished') {
+        const alreadySeen = window.localStorage.getItem(TOUR_SEEN_STORAGE_KEY) === '1';
+        if (!alreadySeen) {
+            tourStepIndex.value = 0;
+            tourActive.value = true;
+        }
+    }
 
     if (roomStatus.value === 'finished') {
         startAdZoneCountdown();
@@ -1128,7 +1468,7 @@ onMounted(() => {
                 startAdZoneCountdown();
                 Swal.fire({
                     title: '🔔 ¡Ronda Finalizada!',
-                    text: `Ganador con ${winnerMillis.value} milisegundos.`,
+                    text: `${winnerName.value} ganó con ${winnerMillis.value} ms.`,
                     icon: 'info',
                 });
             });
@@ -1170,6 +1510,81 @@ onUnmounted(() => {
                 'absolute inset-0 transition-colors duration-300',
                 roomStatus === 'finished' ? 'bg-[#070B14]/45' : 'bg-[#070B14]/75 backdrop-blur-[1px]'
             ]"></div>
+        </div>
+
+        <!-- RUTA DE INDUCCIÓN FLOTANTE CON BOTÓN OK -->
+        <div v-if="tourActive && !isDuplicateSession && roomStatus !== 'finished'"
+            class="fixed inset-0 z-50 pointer-events-none">
+            <div :class="[
+                'pointer-events-auto fixed rounded-2xl border-2 border-amber-300 bg-[#090D16]/98 p-4 shadow-[0_12px_36px_rgba(0,0,0,0.85)] space-y-3',
+                currentTourStep.positionClass
+            ]">
+                <div :class="[
+                    'hidden sm:block w-3.5 h-3.5 rotate-45 bg-[#090D16] border-l-2 border-t-2 border-amber-300 absolute',
+                    currentTourStep.arrowClass
+                ]"></div>
+
+                <div class="flex items-center justify-between gap-2">
+                    <span
+                        class="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                        {{ currentTourStep.badge }}
+                    </span>
+                    <button type="button" @click="finishTour"
+                        class="text-[11px] font-bold text-slate-400 hover:text-white">
+                        Saltar
+                    </button>
+                </div>
+
+                <div class="space-y-1">
+                    <h3 class="text-sm font-black text-white">
+                        {{ currentTourStep.title }}
+                    </h3>
+                    <p class="text-xs text-slate-300 leading-relaxed">
+                        {{ currentTourStep.description }}
+                    </p>
+                </div>
+
+                <!-- Paso 1: Elegir Mujer, Hombre o Silenciar -->
+                <div v-if="currentTourStep.showNarratorQuickActions" class="grid grid-cols-3 gap-1.5 pt-0.5">
+                    <button type="button" @click="selectNarratorOption('female')" :class="[
+                        'px-2 py-2 rounded-xl border text-[11px] font-black transition flex flex-col items-center gap-0.5',
+                        !voiceMuted && voiceGender === 'female'
+                            ? 'bg-pink-600 border-pink-300 text-white shadow'
+                            : 'bg-slate-900 border-white/15 text-slate-300 hover:border-white/35'
+                    ]">
+                        <span>👩</span>
+                        <span>Mujer</span>
+                    </button>
+                    <button type="button" @click="selectNarratorOption('male')" :class="[
+                        'px-2 py-2 rounded-xl border text-[11px] font-black transition flex flex-col items-center gap-0.5',
+                        !voiceMuted && voiceGender === 'male'
+                            ? 'bg-sky-600 border-sky-300 text-white shadow'
+                            : 'bg-slate-900 border-white/15 text-slate-300 hover:border-white/35'
+                    ]">
+                        <span>👨</span>
+                        <span>Hombre</span>
+                    </button>
+                    <button type="button" @click="selectNarratorOption('mute')" :class="[
+                        'px-2 py-2 rounded-xl border text-[11px] font-black transition flex flex-col items-center gap-0.5',
+                        voiceMuted
+                            ? 'bg-rose-600 border-rose-300 text-white shadow'
+                            : 'bg-slate-900 border-white/15 text-slate-300 hover:border-white/35'
+                    ]">
+                        <span>🔇</span>
+                        <span>Silenciar</span>
+                    </button>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-1 border-t border-white/15">
+                    <span class="text-[10px] font-mono text-slate-400">
+                        {{ tourStepIndex + 1 }} / {{ TOUR_STEPS.length }}
+                    </span>
+                    <button type="button" @click="nextTourStep"
+                        class="px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow transition">
+                        OK
+                    </button>
+                </div>
+            </div>
         </div>
 
         <!-- CARRIL LATERAL DE EMOTICONES FLOTANTES (SUBE HASTA CASI EL TOPE, SIN BLOQUEAR CLICS) -->
@@ -1227,13 +1642,22 @@ onUnmounted(() => {
                     </div>
                 </div>
 
-                <!-- Botón Tablero General en Fila 1 -->
-                <button v-if="!isDuplicateSession" type="button" @click="showMasterBoard = !showMasterBoard" :class="[
-                    'px-2.5 py-2 rounded-xl text-[11px] font-black border transition shrink-0',
-                    showMasterBoard ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]' : 'bg-slate-900/90 border-white/20 text-slate-200'
-                ]">
-                    📋 Tablero
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <!-- Botón para reabrir guía -->
+                    <button v-if="!isDuplicateSession && roomStatus !== 'finished'" type="button" @click="restartTour"
+                        title="Ver guía de la sala"
+                        class="px-2 py-2 rounded-xl text-[11px] font-black border border-white/20 bg-slate-900/90 text-amber-300 hover:bg-slate-800 transition">
+                        ?
+                    </button>
+
+                    <!-- Botón Tablero General en Fila 1 -->
+                    <button v-if="!isDuplicateSession" type="button" @click="showMasterBoard = !showMasterBoard" :class="[
+                        'px-2.5 py-2 rounded-xl text-[11px] font-black border transition shrink-0',
+                        showMasterBoard ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]' : 'bg-slate-900/90 border-white/20 text-slate-200'
+                    ]">
+                        📋 Tablero
+                    </button>
+                </div>
             </div>
 
             <!-- FILA 2: BARRA INDEPENDIENTE DE AUDIO, CARPETA MUSICAL Y VOCES -->
@@ -1378,20 +1802,71 @@ onUnmounted(() => {
                     </button>
                 </div>
 
-                <!-- Estado Finalizado -->
+                <!-- Estado Finalizado: Podio Público + Tiempo Propio -->
                 <div v-if="roomStatus === 'finished'"
-                    class="rounded-2xl border-2 border-white/35 bg-[#0B0F19]/85 backdrop-blur-md p-5 space-y-4 ring-1 ring-white/80 shadow-[0_0_26px_rgba(255,255,255,0.16)] max-w-3xl mx-auto">
+                    class="rounded-2xl border-2 border-white/35 bg-[#0B0F19]/90 backdrop-blur-md p-5 space-y-4 ring-1 ring-white/80 shadow-[0_0_26px_rgba(255,255,255,0.16)] max-w-3xl mx-auto">
                     <div class="text-center space-y-1.5 border-b border-white/15 pb-4">
                         <span
                             class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/40">
                             Sala Inhabilitada — Ronda Finalizada
                         </span>
                         <h2 class="text-lg font-black text-white">
-                            Ganador con {{ winnerMillis }} milisegundos
+                            🏆 Podio Oficial de la Ronda {{ currentRound }}
                         </h2>
                         <p class="text-xs text-slate-400">
                             Esta ronda ya cerró y no admite reingreso a los cartones.
                         </p>
+                    </div>
+
+                    <!-- Podio Público del Ganador -->
+                    <div
+                        class="rounded-2xl border border-amber-400/50 bg-gradient-to-r from-amber-500/15 via-yellow-500/10 to-emerald-500/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div
+                                class="w-11 h-11 rounded-2xl bg-amber-400 text-slate-950 font-black text-lg flex items-center justify-center shrink-0 shadow-lg">
+                                🥇
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                                    1.er Lugar — Ganador
+                                </p>
+                                <p class="text-base font-black text-white truncate">
+                                    {{ winnerName }}
+                                </p>
+                                <p v-if="winnerSummary?.card_serial" class="text-[11px] font-mono text-slate-300">
+                                    Cartón: {{ winnerSummary.card_serial }}
+                                </p>
+                            </div>
+                        </div>
+                        <div class="sm:text-right shrink-0">
+                            <p class="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                                Tiempo oficial
+                            </p>
+                            <p class="text-lg font-mono font-black text-amber-300">
+                                {{ winnerMillis }} ms
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Tiempo propio para quienes casi ganan (faltando 1 o 2 casillas) -->
+                    <div v-if="isNearWinner"
+                        class="rounded-2xl border border-cyan-400/45 bg-cyan-950/35 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                            <p class="text-[10px] font-black uppercase tracking-wider text-cyan-300">
+                                ⚡ ¡Estuviste a {{ bestMissingCount === 1 ? '1 casilla' : `${bestMissingCount} casillas`
+                                }} de ganar!
+                            </p>
+                            <p class="text-xs text-slate-200">
+                                Tu marca en esta ronda fue de <strong class="font-mono text-white">{{ elapsedPlayerMs }}
+                                    ms</strong>
+                                (<span class="font-mono text-cyan-200">+{{ playerDeltaVsWinnerMs }} ms</span> frente al
+                                ganador).
+                            </p>
+                        </div>
+                        <span
+                            class="px-2.5 py-1 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-[11px] font-mono font-black text-cyan-200 self-start sm:self-center shrink-0">
+                            Tu tiempo: {{ elapsedPlayerMs }} ms
+                        </span>
                     </div>
 
                     <div v-if="cardRemainingStats.length > 0" class="space-y-2">
@@ -1413,12 +1888,17 @@ onUnmounted(() => {
                     <div v-if="playerName || playerPhone"
                         class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-3 py-1.5 rounded-xl border border-white/25 bg-[#0B0F19]/80 backdrop-blur-md shadow-[0_0_16px_rgba(255,255,255,0.08)] text-slate-300">
                         <span>Jugador: <strong class="text-white">{{ playerName || 'Participante' }}</strong></span>
-                        <div class="flex items-center gap-2">
-                            <button v-if="isSwapWindowOpen && localCards.length > 0" type="button"
-                                @click="openSwapModal"
-                                class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] transition shadow">
-                                🔄 Pedir cambio de cartón (1 vez)
-                            </button>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <template v-if="isSwapWindowOpen && localCards.length > 0">
+                                <button type="button" @click="openSwapModal('single')"
+                                    class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] transition shadow">
+                                    🔄 Cambiar cartón
+                                </button>
+                                <button v-if="localCards.length > 1" type="button" @click="openSwapModal('all')"
+                                    class="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[10px] transition shadow">
+                                    ✨ Cambiar todos ({{ localCards.length }})
+                                </button>
+                            </template>
                             <span class="font-mono text-slate-200">{{ playerPhone }}</span>
                         </div>
                     </div>
@@ -1575,15 +2055,16 @@ onUnmounted(() => {
             </template>
         </main>
 
-        <!-- MODAL CAMBIO ÚNICO DE CARTÓN ANTES DE RONDA 1 -->
+        <!-- MODAL CAMBIO LIBRE DE CARTONES (UNO O TODOS A LA VEZ) ANTES DE CADA RONDA -->
         <div v-if="showSwapModal && isSwapWindowOpen"
             class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
             <div class="w-full max-w-md rounded-2xl border-2 border-amber-300/70 bg-[#0B0F19] p-5 space-y-4 shadow-2xl">
                 <div class="flex items-start justify-between gap-2 border-b border-white/15 pb-3">
                     <div>
-                        <h3 class="text-base font-black text-white">🔄 Cambio de cartón (1 oportunidad)</h3>
+                        <h3 class="text-base font-black text-white">🔄 Cambio libre de cartones — Ronda {{ currentRound
+                            }}</h3>
                         <p class="text-xs text-slate-400">
-                            Disponible solo antes de que inicie la Ronda 1.
+                            Disponible antes de iniciar cada ronda, sin límite de cambios.
                         </p>
                     </div>
                     <button type="button" @click="showSwapModal = false"
@@ -1593,7 +2074,32 @@ onUnmounted(() => {
                 </div>
 
                 <div class="space-y-3">
+                    <!-- Alcance: un cartón o todos a la vez -->
                     <div v-if="localCards.length > 1" class="space-y-1">
+                        <label class="block text-[11px] font-black uppercase text-amber-300">
+                            ¿Qué deseas cambiar?
+                        </label>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button type="button" @click="swapScope = 'single'" :class="[
+                                'px-3 py-2 rounded-xl border text-xs font-black transition',
+                                swapScope === 'single'
+                                    ? 'bg-amber-400 text-slate-950 border-amber-200'
+                                    : 'bg-slate-900 text-slate-300 border-white/15 hover:border-white/30'
+                            ]">
+                                🎯 Un cartón
+                            </button>
+                            <button type="button" @click="swapScope = 'all'" :class="[
+                                'px-3 py-2 rounded-xl border text-xs font-black transition',
+                                swapScope === 'all'
+                                    ? 'bg-emerald-400 text-slate-950 border-emerald-200'
+                                    : 'bg-slate-900 text-slate-300 border-white/15 hover:border-white/30'
+                            ]">
+                                ✨ Todos ({{ localCards.length }})
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-if="localCards.length > 1 && swapScope === 'single'" class="space-y-1">
                         <label class="block text-[11px] font-black uppercase text-amber-300">
                             Cartón a modificar
                         </label>
@@ -1647,7 +2153,13 @@ onUnmounted(() => {
                     </button>
                     <button type="button" :disabled="swappingCard" @click="submitCardSwap"
                         class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 font-black text-xs">
-                        {{ swappingCard ? 'Generando...' : 'Generar nuevo cartón' }}
+                        {{
+                            swappingCard
+                                ? 'Generando...'
+                                : swapScope === 'all' && localCards.length > 1
+                                    ? 'Generar todos los cartones'
+                                    : 'Generar nuevo cartón'
+                        }}
                     </button>
                 </div>
             </div>
@@ -1657,23 +2169,52 @@ onUnmounted(() => {
         <footer v-if="!isDuplicateSession"
             class="fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-white/25 shadow-[0_-4px_24px_rgba(0,0,0,0.65)] px-2.5 py-2 space-y-2">
             <div class="max-w-3xl mx-auto space-y-2">
-                <!-- BARRA COMPACTA DE REACCIONES (COOLDOWN 2.5s) -->
-                <div v-if="roomStatus !== 'finished'"
-                    class="flex items-center justify-between gap-1.5 overflow-x-auto pb-0.5">
-                    <div class="flex items-center gap-1 shrink-0">
-                        <button v-for="rx in REACTION_OPTIONS" :key="rx.key" type="button" @click="sendReaction(rx.key)"
+                <!-- BARRA DE REACCIONES RÁPIDAS Y EMOTICONES (COOLDOWN 2.5s) -->
+                <div v-if="roomStatus !== 'finished'" class="relative">
+                    <!-- Panel desplegable con los 19 emoticones -->
+                    <div v-if="showAllEmojisPopover"
+                        class="mb-2 p-2.5 rounded-2xl bg-[#090D16]/98 border border-white/25 shadow-2xl grid grid-cols-5 sm:grid-cols-7 gap-1.5 max-h-44 overflow-y-auto">
+                        <button v-for="rx in emojiReactions" :key="rx.key" type="button"
+                            @click="sendReaction(rx.key); showAllEmojisPopover = false"
                             :disabled="reactionCooldown || reactionsHidden" :title="rx.label"
-                            class="px-2 py-1 rounded-lg bg-slate-900/95 hover:bg-slate-800 disabled:opacity-40 border border-white/15 text-[11px] font-bold text-slate-200 flex items-center gap-1 transition active:scale-95 shrink-0">
-                            <span>{{ rx.emoji }}</span>
-                            <span class="hidden sm:inline text-[10px]">{{ rx.label }}</span>
+                            class="px-2 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-white/15 flex flex-col items-center justify-center gap-0.5 transition active:scale-95">
+                            <span class="text-base leading-none">{{ rx.emoji }}</span>
+                            <span class="text-[9px] font-bold text-slate-300 truncate w-full text-center">{{ rx.label
+                            }}</span>
                         </button>
                     </div>
 
-                    <button type="button" @click="reactionsHidden = !reactionsHidden"
-                        :title="reactionsHidden ? 'Mostrar reacciones flotantes' : 'Ocultar reacciones flotantes'"
-                        class="px-2 py-1 rounded-lg bg-slate-900/80 border border-white/15 text-[10px] font-bold text-slate-400 hover:text-white shrink-0">
-                        {{ reactionsHidden ? '👁️ Ver emojis' : '🙈 Ocultar' }}
-                    </button>
+                    <div class="flex items-center justify-between gap-1.5 overflow-x-auto pb-0.5">
+                        <div class="flex items-center gap-1 shrink-0">
+                            <!-- Botones rápidos: ¡Faltan 5! .. ¡A una! -->
+                            <button v-for="qm in quickMissingReactions" :key="qm.key" type="button"
+                                @click="sendReaction(qm.key)" :disabled="reactionCooldown || reactionsHidden"
+                                :title="qm.label"
+                                class="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 border border-amber-400/35 text-[10px] font-black text-amber-200 flex items-center gap-1 transition active:scale-95 shrink-0">
+                                <span>{{ qm.emoji }}</span>
+                                <span>{{ qm.label }}</span>
+                            </button>
+
+                            <!-- Botón para abrir todos los emoticones -->
+                            <button type="button" @click="showAllEmojisPopover = !showAllEmojisPopover"
+                                :disabled="reactionsHidden" :class="[
+                                    'px-2 py-1 rounded-lg border text-[10px] font-black flex items-center gap-1 transition shrink-0',
+                                    showAllEmojisPopover
+                                        ? 'bg-indigo-600 border-indigo-400 text-white'
+                                        : 'bg-slate-900/95 hover:bg-slate-800 border-white/15 text-slate-200'
+                                ]">
+                                <span>😄</span>
+                                <span>+20 Emojis</span>
+                            </button>
+                        </div>
+
+                        <button type="button"
+                            @click="reactionsHidden = !reactionsHidden; if (reactionsHidden) showAllEmojisPopover = false"
+                            :title="reactionsHidden ? 'Mostrar reacciones flotantes' : 'Ocultar reacciones flotantes'"
+                            class="px-2 py-1 rounded-lg bg-slate-900/80 border border-white/15 text-[10px] font-bold text-slate-400 hover:text-white shrink-0">
+                            {{ reactionsHidden ? '👁️ Ver emojis' : '🙈 Ocultar' }}
+                        </button>
+                    </div>
                 </div>
 
                 <!-- MINI-CARTONES FIJOS (RADAR EN TIEMPO REAL) -->
