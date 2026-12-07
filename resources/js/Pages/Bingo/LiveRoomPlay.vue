@@ -170,7 +170,6 @@ const regenerateCardGridLocally = (card, { luckyNum = null, dislikedNum = null }
     }
 
     if (is90) {
-        // 3 filas x 9 columnas (decenas: 1-9, 10-19, ..., 80-90) con 5 números por fila
         const colsRanges = [
             [1, 9],
             [10, 19],
@@ -213,7 +212,6 @@ const regenerateCardGridLocally = (card, { luckyNum = null, dislikedNum = null }
         return { ...card, grid };
     }
 
-    // Bingo 75: 5x5 con FREE al centro y columnas B(1-15), I(16-30), N(31-45), G(46-60), O(61-75)
     const colBounds = [
         [1, 15],
         [16, 30],
@@ -306,7 +304,6 @@ const submitCardSwap = async () => {
             }
         }
 
-        // Actualización libre inmediata en cliente si el backend no devuelve cartones nuevos
         localCards.value = localCards.value.map((card) => {
             const matchesTarget = isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
             return matchesTarget
@@ -322,7 +319,6 @@ const submitCardSwap = async () => {
             'success'
         );
     } catch {
-        // Fallback libre sin bloquear al jugador por límites previos
         localCards.value = localCards.value.map((card) => {
             const matchesTarget = isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
             return matchesTarget
@@ -350,15 +346,8 @@ const playerMusicAllowed = computed(
 const gameStartNotice = ref(null);
 let gameStartNoticeTimer = null;
 
-// --- Emoticones flotantes ligeros (sin BD ni audio) ---
-const REACTION_OPTIONS = [
-    // Avisos rápidos de faltantes
-    { key: 'faltan_5', emoji: '5️⃣', label: '¡Faltan 5!' },
-    { key: 'faltan_4', emoji: '4️⃣', label: '¡Faltan 4!' },
-    { key: 'faltan_3', emoji: '3️⃣', label: '¡Faltan 3!' },
-    { key: 'faltan_2', emoji: '2️⃣', label: '¡Faltan 2!' },
-    { key: 'faltan_1', emoji: '1️⃣', label: '¡A una!' },
-    // Emoticones de mesa
+// --- Emoticones flotantes desplegados en fila (avisos de faltantes al final) ---
+const EMOJI_BASE_OPTIONS = [
     { key: 'a_una', emoji: '😰', label: 'A una' },
     { key: 'apura', emoji: '😤', label: 'Apura' },
     { key: 'casi', emoji: '🎉', label: '¡Casi!' },
@@ -380,15 +369,23 @@ const REACTION_OPTIONS = [
     { key: 'susto', emoji: '🤯', label: '¡Qué susto!' },
 ];
 
-const QUICK_MISSING_KEYS = ['faltan_5', 'faltan_4', 'faltan_3', 'faltan_2', 'faltan_1'];
-const quickMissingReactions = computed(() =>
-    REACTION_OPTIONS.filter((r) => QUICK_MISSING_KEYS.includes(r.key))
+const MISSING_COUNTDOWN_OPTIONS = [
+    { key: 'faltan_5', emoji: '5️⃣', label: 'Faltan 5' },
+    { key: 'faltan_4', emoji: '4️⃣', label: 'Faltan 4' },
+    { key: 'faltan_3', emoji: '3️⃣', label: 'Faltan 3' },
+    { key: 'faltan_2', emoji: '2️⃣', label: 'Faltan 2' },
+    { key: 'faltan_1', emoji: '1️⃣', label: 'Falta 1' },
+];
+
+// Todos desplegados en una sola fila: reacciones primero, avisos de faltantes al final
+const orderedReactions = computed(() => [
+    ...EMOJI_BASE_OPTIONS,
+    ...MISSING_COUNTDOWN_OPTIONS,
+]);
+
+const REACTION_MAP = Object.fromEntries(
+    [...EMOJI_BASE_OPTIONS, ...MISSING_COUNTDOWN_OPTIONS].map((r) => [r.key, r])
 );
-const emojiReactions = computed(() =>
-    REACTION_OPTIONS.filter((r) => !QUICK_MISSING_KEYS.includes(r.key))
-);
-const showAllEmojisPopover = ref(false);
-const REACTION_MAP = Object.fromEntries(REACTION_OPTIONS.map((r) => [r.key, r]));
 const MAX_FLOATING_BUBBLES = 12;
 const REACTION_COOLDOWN_MS = 2500;
 const REACTION_DURATION_MS = 4200;
@@ -1054,7 +1051,6 @@ const unmarkedDistinctNumbers = computed(() => {
         for (let rIdx = 0; rIdx < card.grid.length; rIdx++) {
             const row = card.grid[rIdx] || [];
             for (let cIdx = 0; cIdx < row.length; cIdx++) {
-                // Solo contar casillas que pertenecen al patrón de victoria activo
                 if (!isCellInActivePattern(rIdx, cIdx)) continue;
 
                 const cell = row[cIdx];
@@ -1514,15 +1510,15 @@ onUnmounted(() => {
 
         <!-- RUTA DE INDUCCIÓN FLOTANTE CON BOTÓN OK -->
         <div v-if="tourActive && !isDuplicateSession && roomStatus !== 'finished'"
-            class="fixed inset-0 z-50 pointer-events-none">
+            class="fixed inset-0 z-[70] bg-black/55 pointer-events-none">
             <div :class="[
-                'pointer-events-auto fixed rounded-2xl border-2 border-amber-300 bg-[#090D16]/98 p-4 shadow-[0_12px_36px_rgba(0,0,0,0.85)] space-y-3',
+                'pointer-events-auto fixed rounded-2xl border-2 border-amber-400 p-4 shadow-[0_14px_40px_rgba(0,0,0,0.95)] space-y-3',
                 currentTourStep.positionClass
-            ]">
+            ]" style="background-color: #090d16;">
                 <div :class="[
-                    'hidden sm:block w-3.5 h-3.5 rotate-45 bg-[#090D16] border-l-2 border-t-2 border-amber-300 absolute',
+                    'hidden sm:block w-3.5 h-3.5 rotate-45 border-l-2 border-t-2 border-amber-400 absolute',
                     currentTourStep.arrowClass
-                ]"></div>
+                ]" style="background-color: #090d16;"></div>
 
                 <div class="flex items-center justify-between gap-2">
                     <span
@@ -1539,7 +1535,7 @@ onUnmounted(() => {
                     <h3 class="text-sm font-black text-white">
                         {{ currentTourStep.title }}
                     </h3>
-                    <p class="text-xs text-slate-300 leading-relaxed">
+                    <p class="text-xs text-slate-200 leading-relaxed">
                         {{ currentTourStep.description }}
                     </p>
                 </div>
@@ -1793,7 +1789,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                                }}s</strong>.
+                            }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"
@@ -2062,7 +2058,7 @@ onUnmounted(() => {
                 <div class="flex items-start justify-between gap-2 border-b border-white/15 pb-3">
                     <div>
                         <h3 class="text-base font-black text-white">🔄 Cambio libre de cartones — Ronda {{ currentRound
-                            }}</h3>
+                        }}</h3>
                         <p class="text-xs text-slate-400">
                             Disponible antes de iniciar cada ronda, sin límite de cambios.
                         </p>
@@ -2165,56 +2161,30 @@ onUnmounted(() => {
             </div>
         </div>
 
-        <!-- BARRA INFERIOR FIJA: REACCIONES + RADAR DE MINI-CARTONES + BOTÓN ¡CANTAR BINGO! -->
+        <!-- BARRA INFERIOR FIJA: FILA DESPLEGADA DE EMOJIS + RADAR DE MINI-CARTONES + BOTÓN ¡CANTAR BINGO! -->
         <footer v-if="!isDuplicateSession"
             class="fixed bottom-0 inset-x-0 z-40 bg-[#0B0F19]/95 backdrop-blur-md border-t border-white/25 shadow-[0_-4px_24px_rgba(0,0,0,0.65)] px-2.5 py-2 space-y-2">
             <div class="max-w-3xl mx-auto space-y-2">
-                <!-- BARRA DE REACCIONES RÁPIDAS Y EMOTICONES (COOLDOWN 2.5s) -->
-                <div v-if="roomStatus !== 'finished'" class="relative">
-                    <!-- Panel desplegable con los 19 emoticones -->
-                    <div v-if="showAllEmojisPopover"
-                        class="mb-2 p-2.5 rounded-2xl bg-[#090D16]/98 border border-white/25 shadow-2xl grid grid-cols-5 sm:grid-cols-7 gap-1.5 max-h-44 overflow-y-auto">
-                        <button v-for="rx in emojiReactions" :key="rx.key" type="button"
-                            @click="sendReaction(rx.key); showAllEmojisPopover = false"
-                            :disabled="reactionCooldown || reactionsHidden" :title="rx.label"
-                            class="px-2 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-white/15 flex flex-col items-center justify-center gap-0.5 transition active:scale-95">
-                            <span class="text-base leading-none">{{ rx.emoji }}</span>
-                            <span class="text-[9px] font-bold text-slate-300 truncate w-full text-center">{{ rx.label
-                            }}</span>
+                <!-- FILA ÚNICA DESPLEGADA DE EMOJIS (AVISOS DE FALTANTES AL FINAL) -->
+                <div v-if="roomStatus !== 'finished'" class="flex items-center gap-1.5">
+                    <div class="flex items-center gap-1 overflow-x-auto pb-0.5 flex-1 min-w-0">
+                        <button v-for="rx in orderedReactions" :key="rx.key" type="button" @click="sendReaction(rx.key)"
+                            :disabled="reactionCooldown || reactionsHidden" :title="rx.label" :class="[
+                                'px-2 py-1 rounded-lg border text-[10px] font-black flex items-center gap-1 transition active:scale-95 shrink-0 disabled:opacity-40',
+                                rx.key.startsWith('faltan_')
+                                    ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/40 text-amber-200'
+                                    : 'bg-slate-900/95 hover:bg-slate-800 border-white/15 text-slate-200'
+                            ]">
+                            <span class="text-xs leading-none">{{ rx.emoji }}</span>
+                            <span>{{ rx.label }}</span>
                         </button>
                     </div>
 
-                    <div class="flex items-center justify-between gap-1.5 overflow-x-auto pb-0.5">
-                        <div class="flex items-center gap-1 shrink-0">
-                            <!-- Botones rápidos: ¡Faltan 5! .. ¡A una! -->
-                            <button v-for="qm in quickMissingReactions" :key="qm.key" type="button"
-                                @click="sendReaction(qm.key)" :disabled="reactionCooldown || reactionsHidden"
-                                :title="qm.label"
-                                class="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 border border-amber-400/35 text-[10px] font-black text-amber-200 flex items-center gap-1 transition active:scale-95 shrink-0">
-                                <span>{{ qm.emoji }}</span>
-                                <span>{{ qm.label }}</span>
-                            </button>
-
-                            <!-- Botón para abrir todos los emoticones -->
-                            <button type="button" @click="showAllEmojisPopover = !showAllEmojisPopover"
-                                :disabled="reactionsHidden" :class="[
-                                    'px-2 py-1 rounded-lg border text-[10px] font-black flex items-center gap-1 transition shrink-0',
-                                    showAllEmojisPopover
-                                        ? 'bg-indigo-600 border-indigo-400 text-white'
-                                        : 'bg-slate-900/95 hover:bg-slate-800 border-white/15 text-slate-200'
-                                ]">
-                                <span>😄</span>
-                                <span>+20 Emojis</span>
-                            </button>
-                        </div>
-
-                        <button type="button"
-                            @click="reactionsHidden = !reactionsHidden; if (reactionsHidden) showAllEmojisPopover = false"
-                            :title="reactionsHidden ? 'Mostrar reacciones flotantes' : 'Ocultar reacciones flotantes'"
-                            class="px-2 py-1 rounded-lg bg-slate-900/80 border border-white/15 text-[10px] font-bold text-slate-400 hover:text-white shrink-0">
-                            {{ reactionsHidden ? '👁️ Ver emojis' : '🙈 Ocultar' }}
-                        </button>
-                    </div>
+                    <button type="button" @click="reactionsHidden = !reactionsHidden"
+                        :title="reactionsHidden ? 'Mostrar reacciones flotantes' : 'Ocultar reacciones flotantes'"
+                        class="px-2 py-1 rounded-lg bg-slate-900/80 border border-white/15 text-[10px] font-bold text-slate-400 hover:text-white shrink-0">
+                        {{ reactionsHidden ? '👁️ Ver' : '🙈 Ocultar' }}
+                    </button>
                 </div>
 
                 <!-- MINI-CARTONES FIJOS (RADAR EN TIEMPO REAL) -->
