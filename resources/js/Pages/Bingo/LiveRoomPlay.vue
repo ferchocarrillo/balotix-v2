@@ -82,7 +82,7 @@ const resetRoundClock = () => {
     nearWinSnapshotMs.value = null;
 };
 
-// --- Punto #8: Cambio libre de cartones (uno a uno o todos a la vez) antes de cada ronda ---
+// --- Cambio ilimitado de cartones (uno a uno o todos a la vez) antes de cada ronda ---
 const showSwapModal = ref(false);
 const swappingCard = ref(false);
 const swapScope = ref('single'); // 'single' | 'all'
@@ -116,7 +116,7 @@ const SWAP_REASONS = [
     },
 ];
 
-// Libre antes de cada ronda (mientras no esté en vivo/finalizada y no hayan salido balotas)
+// Libre e ilimitado antes de cada ronda (mientras no esté en vivo/finalizada y no hayan salido balotas)
 const isSwapWindowOpen = computed(
     () =>
         !isDuplicateSession.value &&
@@ -254,6 +254,23 @@ const regenerateCardGridLocally = (card, { luckyNum = null, dislikedNum = null }
     return { ...card, grid };
 };
 
+const applyLocalCardSwap = (isChangingAll, luckyNum, dislikedNum) => {
+    localCards.value = localCards.value.map((card) => {
+        const matchesTarget = isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
+        return matchesTarget
+            ? regenerateCardGridLocally(card, { luckyNum, dislikedNum })
+            : card;
+    });
+    showSwapModal.value = false;
+    Swal.fire(
+        '¡Cartones actualizados!',
+        isChangingAll
+            ? 'Todos tus cartones fueron renovados para esta ronda.'
+            : 'Tu cartón fue renovado para esta ronda.',
+        'success'
+    );
+};
+
 const submitCardSwap = async () => {
     if (!isSwapWindowOpen.value || swappingCard.value || localCards.value.length === 0) return;
 
@@ -290,6 +307,7 @@ const submitCardSwap = async () => {
                 card_id: isChangingAll ? null : (swapTargetCardId.value || null),
                 lucky_number: luckyNum,
                 disliked_number: dislikedNum,
+                unlimited: true,
             });
 
             if (Array.isArray(data?.cards) && data.cards.length > 0) {
@@ -304,35 +322,9 @@ const submitCardSwap = async () => {
             }
         }
 
-        localCards.value = localCards.value.map((card) => {
-            const matchesTarget = isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
-            return matchesTarget
-                ? regenerateCardGridLocally(card, { luckyNum, dislikedNum })
-                : card;
-        });
-        showSwapModal.value = false;
-        Swal.fire(
-            '¡Cartones actualizados!',
-            isChangingAll
-                ? 'Todos tus cartones fueron renovados para esta ronda.'
-                : 'Tu cartón fue renovado para esta ronda.',
-            'success'
-        );
+        applyLocalCardSwap(isChangingAll, luckyNum, dislikedNum);
     } catch {
-        localCards.value = localCards.value.map((card) => {
-            const matchesTarget = isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
-            return matchesTarget
-                ? regenerateCardGridLocally(card, { luckyNum, dislikedNum })
-                : card;
-        });
-        showSwapModal.value = false;
-        Swal.fire(
-            '¡Cartones actualizados!',
-            isChangingAll
-                ? 'Todos tus cartones fueron renovados para esta ronda.'
-                : 'Tu cartón fue renovado para esta ronda.',
-            'success'
-        );
+        applyLocalCardSwap(isChangingAll, luckyNum, dislikedNum);
     } finally {
         swappingCard.value = false;
     }
@@ -367,6 +359,10 @@ const EMOJI_BASE_OPTIONS = [
     { key: 'corona', emoji: '👑', label: 'Casi rey' },
     { key: 'aplausos', emoji: '👏', label: 'Bien ahí' },
     { key: 'susto', emoji: '🤯', label: '¡Qué susto!' },
+    { key: 'desilusion', emoji: '💩', label: 'este carton apesta' },
+    { key: 'en_serio', emoji: '🤡', label: 'es en serio?' },
+    { key: 'es_mio', emoji: '😈', label: 'esta ronda es mia!!' },
+    
 ];
 
 const MISSING_COUNTDOWN_OPTIONS = [
@@ -595,7 +591,7 @@ const {
     enableBgm: playerMusicAllowed,
 });
 
-// --- Punto #6: Carpeta "Mix General" ('mix') seleccionada por defecto al entrar ---
+// --- Carpeta "Mix General" ('mix') seleccionada por defecto al entrar ---
 const ensureDefaultMixGenre = () => {
     const genres = Array.isArray(availableGenres?.value) ? availableGenres.value : [];
     const mixMatch = genres.find((g) => String(g).toLowerCase() === 'mix');
@@ -616,7 +612,7 @@ watch(
     { immediate: true }
 );
 
-// --- Punto #7: Ruta de inducción con flotantes y botón OK (empezando por narrador) ---
+// --- Ruta de inducción con flotantes y botón OK (empezando por narrador) ---
 const tourStepIndex = ref(0);
 const tourActive = ref(false);
 
@@ -1881,7 +1877,7 @@ onUnmounted(() => {
 
                 <!-- Sala Activa -->
                 <template v-else>
-                    <div v-if="playerName || playerPhone"
+                    <div v-if="playerName || playerPhone || (isSwapWindowOpen && localCards.length > 0)"
                         class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-3 py-1.5 rounded-xl border border-white/25 bg-[#0B0F19]/80 backdrop-blur-md shadow-[0_0_16px_rgba(255,255,255,0.08)] text-slate-300">
                         <span>Jugador: <strong class="text-white">{{ playerName || 'Participante' }}</strong></span>
                         <div class="flex flex-wrap items-center gap-1.5">
@@ -1895,7 +1891,7 @@ onUnmounted(() => {
                                     ✨ Cambiar todos ({{ localCards.length }})
                                 </button>
                             </template>
-                            <span class="font-mono text-slate-200">{{ playerPhone }}</span>
+                            <span v-if="playerPhone" class="font-mono text-slate-200">{{ playerPhone }}</span>
                         </div>
                     </div>
 
@@ -2051,16 +2047,15 @@ onUnmounted(() => {
             </template>
         </main>
 
-        <!-- MODAL CAMBIO LIBRE DE CARTONES (UNO O TODOS A LA VEZ) ANTES DE CADA RONDA -->
+        <!-- MODAL CAMBIO ILIMITADO DE CARTONES (UNO O TODOS A LA VEZ) ANTES DE CADA RONDA -->
         <div v-if="showSwapModal && isSwapWindowOpen"
             class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
             <div class="w-full max-w-md rounded-2xl border-2 border-amber-300/70 bg-[#0B0F19] p-5 space-y-4 shadow-2xl">
                 <div class="flex items-start justify-between gap-2 border-b border-white/15 pb-3">
                     <div>
-                        <h3 class="text-base font-black text-white">🔄 Cambio libre de cartones — Ronda {{ currentRound
-                        }}</h3>
+                        <h3 class="text-base font-black text-white">🔄 Cambio ilimitado — Ronda {{ currentRound }}</h3>
                         <p class="text-xs text-slate-400">
-                            Disponible antes de iniciar cada ronda, sin límite de cambios.
+                            Cambia uno o todos tus cartones las veces que quieras antes de iniciar la ronda.
                         </p>
                     </div>
                     <button type="button" @click="showSwapModal = false"
