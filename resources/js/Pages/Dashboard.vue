@@ -712,7 +712,7 @@ const eliminarSalaPendiente = async (sala) => {
                                     </button>
                                 </div>
 
-                                <Link v-else :href="`/organizador/salas/${sala.id}`"
+                                <Link v-else :href="`/bingo-rooms/${sala.id}/croupier`"
                                     class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white shadow-[0_0_14px_rgba(59,130,246,0.4)] hover:bg-blue-500 transition">
                                     Abrir Cabina →
                                 </Link>

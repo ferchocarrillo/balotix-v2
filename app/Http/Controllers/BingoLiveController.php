@@ -48,14 +48,12 @@ class BingoLiveController extends Controller
         return $this->touchPlayerPresence($roomId, '', null);
     }
 
-    private function canSwapBeforeRoundOne(BingoRoom $room): bool
+    private function canSwapBeforeRound(BingoRoom $room): bool
     {
-        $currentRound = (int) ($room->current_round ?? 1);
         $status = (string) ($room->status ?? 'ready');
         $drawnCount = is_array($room->drawn_balls) ? count($room->drawn_balls) : 0;
 
-        return $currentRound === 1
-            && $status !== 'live'
+        return $status !== 'live'
             && $status !== 'finished'
             && $drawnCount === 0;
     }
@@ -75,7 +73,7 @@ class BingoLiveController extends Controller
         $cards = [];
         $playerName = 'Jugador';
         $sessionBlocked = false;
-        $swapUsed = false;
+        $swapCount = 0;
 
         if ($phone !== '') {
             $lockKey = "bingo_player_session_{$room->id}_{$phone}";
@@ -106,9 +104,7 @@ class BingoLiveController extends Controller
                     $playerName = $orders->first()->player_name ?? 'Jugador';
                     foreach ($orders as $order) {
                         $order->setRelation('room', $room);
-                        if ($order->getSwapState()['used'] ?? false) {
-                            $swapUsed = true;
-                        }
+                        $swapCount += (int) ($order->getSwapState()['swap_count'] ?? 0);
                     }
                     $cards = $orders->flatMap->cards->values()->all();
                 }
@@ -118,6 +114,7 @@ class BingoLiveController extends Controller
         }
 
         $patterns = $room->winning_patterns ?? ['full_house'];
+        $canSwap = ! $sessionBlocked && $this->canSwapBeforeRound($room);
 
         return Inertia::render('Bingo/LiveRoomPlay', [
             'room' => [
@@ -143,8 +140,9 @@ class BingoLiveController extends Controller
             'playerName' => $playerName,
             'cards' => $cards,
             'sessionBlocked' => $sessionBlocked,
-            'canSwapCard' => ! $sessionBlocked && $this->canSwapBeforeRoundOne($room) && ! $swapUsed,
-            'swapUsed' => $swapUsed,
+            'canSwapCard' => $canSwap,
+            'swapUsed' => $swapCount > 0,
+            'swapCount' => $swapCount,
         ]);
     }
 
@@ -152,17 +150,19 @@ class BingoLiveController extends Controller
     {
         $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
 
-        if (! $this->canSwapBeforeRoundOne($room)) {
+        if (! $this->canSwapBeforeRound($room)) {
+            $roundNumber = (int) ($room->current_round ?? 1);
             return response()->json([
-                'message' => 'El cambio de cartón solo está disponible antes de que inicie la Ronda 1.',
+                'message' => "El cambio de cartón solo está disponible antes de que inicie la Ronda {$roundNumber}.",
             ], 422);
         }
 
         $validated = $request->validate([
             'player_phone' => ['required', 'string', 'max:30'],
             'tab_token' => ['nullable', 'string', 'max:120'],
-            'reason' => ['required', 'in:missing_lucky_number,dislike_number,repeated_numbers,other_combination'],
+            'reason' => ['nullable', 'in:missing_lucky_number,dislike_number,repeated_numbers,other_combination,bulk_swap'],
             'card_id' => ['nullable', 'integer', 'min:1'],
+            'all' => ['nullable', 'boolean'],
             'lucky_number' => ['nullable', 'integer', 'min:1', 'max:90'],
             'disliked_number' => ['nullable', 'integer', 'min:1', 'max:90'],
         ]);
@@ -193,8 +193,9 @@ class BingoLiveController extends Controller
         }
 
         $maxBall = (int) ($room->ball_type ?? 75) === 90 ? 90 : 75;
-        $reason = (string) $validated['reason'];
-        $targetCardId = isset($validated['card_id']) ? (int) $validated['card_id'] : null;
+        $swapAll = (bool) ($validated['all'] ?? false);
+        $reason = (string) ($validated['reason'] ?? ($swapAll ? 'bulk_swap' : 'other_combination'));
+        $targetCardId = (! $swapAll && isset($validated['card_id'])) ? (int) $validated['card_id'] : null;
 
         $includeNumber = null;
         $excludeNumber = null;
@@ -230,8 +231,10 @@ class BingoLiveController extends Controller
             ], 404);
         }
 
-        $targetOrder = null;
+        $totalSwaps = 0;
+
         if ($targetCardId !== null && $targetCardId > 0) {
+            $targetOrder = null;
             foreach ($orders as $order) {
                 $order->setRelation('room', $room);
                 foreach ($order->cards as $c) {
@@ -241,26 +244,36 @@ class BingoLiveController extends Controller
                     }
                 }
             }
-        }
 
-        if (! $targetOrder) {
-            $targetOrder = $orders->first();
-            $targetOrder->setRelation('room', $room);
-        }
+            if (! $targetOrder) {
+                $targetOrder = $orders->first();
+                $targetOrder->setRelation('room', $room);
+            }
 
-        $currentSwapState = $targetOrder->getSwapState();
-        if ($currentSwapState['used'] ?? false) {
-            return response()->json([
-                'message' => 'Ya utilizaste tu único cambio de cartón permitido antes de la Ronda 1.',
-            ], 422);
-        }
+            $updatedState = $targetOrder->applyTemporarySwap(
+                reason: $reason,
+                targetCardId: $targetCardId,
+                includeNumber: $includeNumber,
+                excludeNumber: $excludeNumber
+            );
 
-        $updatedState = $targetOrder->applyTemporarySwap(
-            reason: $reason,
-            targetCardId: $targetCardId,
-            includeNumber: $includeNumber,
-            excludeNumber: $excludeNumber
-        );
+            foreach ($orders as $order) {
+                $order->setRelation('room', $room);
+                $totalSwaps += (int) ($order->getSwapState()['swap_count'] ?? 0);
+            }
+        } else {
+            // Cambiar todos los cartones del jugador en la sala
+            foreach ($orders as $order) {
+                $order->setRelation('room', $room);
+                $updatedState = $order->applyTemporarySwap(
+                    reason: $reason,
+                    targetCardId: null,
+                    includeNumber: $includeNumber,
+                    excludeNumber: $excludeNumber
+                );
+                $totalSwaps += (int) ($updatedState['swap_count'] ?? 0);
+            }
+        }
 
         $cards = [];
         foreach ($orders as $order) {
@@ -272,10 +285,13 @@ class BingoLiveController extends Controller
 
         return response()->json([
             'ok' => true,
-            'message' => '¡Listo! Se generó tu nuevo cartón para esta partida.',
+            'message' => $targetCardId
+                ? '¡Listo! Se generó una nueva combinación para tu cartón.'
+                : '¡Listo! Se generaron nuevas combinaciones para todos tus cartones.',
             'cards' => $cards,
-            'can_swap_card' => false,
-            'swap_used' => (bool) ($updatedState['used'] ?? true),
+            'can_swap_card' => $this->canSwapBeforeRound($room),
+            'swap_used' => true,
+            'swap_count' => $totalSwaps,
         ]);
     }
 
@@ -1236,7 +1252,42 @@ class BingoLiveController extends Controller
 
     public function sendReaction(Request $request, string $code)
     {
-        $allowed = ['a_una', 'apura', 'caliente', 'suerte', 'uff', 'casi', 'rabia', 'llanto'];
+        $allowed = [
+            // Emociones clásicas
+            'a_una',
+            'apura',
+            'caliente',
+            'suerte',
+            'uff',
+            'casi',
+            'rabia',
+            'llanto',
+            // Emoticones extra (20+ en total)
+            'risa',
+            'ojo',
+            'corazon',
+            'fuego_azul',
+            'celebracion',
+            'duda',
+            'nervios',
+            'hielo',
+            'corona',
+            'aplausos',
+            'abrazo',
+            'susto',
+            'confianza',
+            'misterio',
+            'desilusion',
+            'en_serio',
+            'es_mio',
+            // Avisos rápidos de faltantes
+            'faltan_5',
+            'faltan_4',
+            'faltan_3',
+            'faltan_2',
+            'faltan_1',
+        ];
+
         $validated = $request->validate([
             'reaction' => ['required', 'string', 'in:' . implode(',', $allowed)],
             'sender' => ['nullable', 'string', 'max:24'],

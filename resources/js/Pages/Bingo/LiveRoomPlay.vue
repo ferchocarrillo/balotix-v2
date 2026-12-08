@@ -152,16 +152,124 @@ const openSwapModal = (defaultScope = 'single') => {
     showSwapModal.value = true;
 };
 
-const pickRandomFromPool = (pool, count) => {
-    const copy = [...pool];
+const shuffleArray = (arr) => {
+    const copy = [...arr];
     for (let i = copy.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [copy[i], copy[j]] = [copy[j], copy[i]];
     }
-    return copy.slice(0, count);
+    return copy;
 };
 
-const regenerateCardGridLocally = (card, { luckyNum = null, dislikedNum = null } = {}) => {
+const pickRandomFromPool = (pool, count) => shuffleArray(pool).slice(0, count);
+
+const hasTripleConsecutive = (sortedNums) => {
+    for (let i = 0; i <= sortedNums.length - 3; i++) {
+        if (
+            sortedNums[i + 1] === sortedNums[i] + 1 &&
+            sortedNums[i + 2] === sortedNums[i] + 2
+        ) {
+            return true;
+        }
+    }
+    return false;
+};
+
+const extractAdjacentPairs = (sortedNums) => {
+    const pairs = [];
+    for (let i = 0; i < sortedNums.length - 1; i++) {
+        if (sortedNums[i + 1] === sortedNums[i] + 1) {
+            pairs.push(`${sortedNums[i]}-${sortedNums[i + 1]}`);
+        }
+    }
+    return pairs;
+};
+
+const pickSpreadColumnNumbers = ({
+    pool,
+    count,
+    colKey,
+    usedPairsSet,
+    mustIncludeNum = null,
+    allowConsecutive = true,
+}) => {
+    const cleanPool = Array.from(new Set(pool)).filter(
+        (n) => Number.isInteger(n) && n >= 1
+    );
+    const validMustInclude =
+        mustIncludeNum !== null && cleanPool.includes(mustIncludeNum)
+            ? mustIncludeNum
+            : null;
+
+    if (cleanPool.length <= count) {
+        return [...cleanPool].sort((a, b) => a - b);
+    }
+
+    const MAX_ATTEMPTS = 140;
+    let fallbackCandidate = null;
+
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        const picked = new Set();
+        if (validMustInclude !== null) {
+            picked.add(validMustInclude);
+        }
+
+        const shuffled = shuffleArray(cleanPool);
+        for (const num of shuffled) {
+            if (picked.size >= count) break;
+            if (picked.has(num)) continue;
+
+            if (!allowConsecutive) {
+                const hasAdj = Array.from(picked).some(
+                    (existing) => Math.abs(existing - num) === 1
+                );
+                if (hasAdj) continue;
+            }
+
+            picked.add(num);
+        }
+
+        if (picked.size < count) {
+            for (const num of shuffled) {
+                if (picked.size >= count) break;
+                picked.add(num);
+            }
+        }
+
+        const sorted = Array.from(picked).sort((a, b) => a - b);
+        if (hasTripleConsecutive(sorted)) continue;
+
+        const pairs = extractAdjacentPairs(sorted);
+        if (!allowConsecutive && pairs.length > 0) continue;
+        if (allowConsecutive && pairs.length > 1) continue;
+
+        if (!fallbackCandidate) {
+            fallbackCandidate = sorted;
+        }
+
+        const repeatsAnyPair = pairs.some((p) => usedPairsSet.has(`${colKey}:${p}`));
+        if (!repeatsAnyPair) {
+            for (const p of pairs) {
+                usedPairsSet.add(`${colKey}:${p}`);
+            }
+            return sorted;
+        }
+    }
+
+    if (fallbackCandidate) {
+        for (const p of extractAdjacentPairs(fallbackCandidate)) {
+            usedPairsSet.add(`${colKey}:${p}`);
+        }
+        return fallbackCandidate;
+    }
+
+    return shuffleArray(cleanPool).slice(0, count).sort((a, b) => a - b);
+};
+
+const regenerateCardGridLocally = (
+    card,
+    { luckyNum = null, dislikedNum = null, usedPairsSet = new Set() } = {}
+) => {
     const is90 = Number(props.room.ball_type) === 90;
     const maxBall = is90 ? 90 : 75;
     const excluded = new Set();
@@ -181,12 +289,28 @@ const regenerateCardGridLocally = (card, { luckyNum = null, dislikedNum = null }
             [70, 79],
             [80, 90],
         ];
-        const colPools = colsRanges.map(([start, end]) => {
+
+        const colPools = colsRanges.map(([start, end], cIdx) => {
             const list = [];
             for (let n = start; n <= end; n++) {
                 if (!excluded.has(n)) list.push(n);
             }
-            return pickRandomFromPool(list, 3);
+            const safeLucky =
+                luckyNum &&
+                    !excluded.has(luckyNum) &&
+                    ((cIdx === 0 && luckyNum <= 9) ||
+                        (cIdx > 0 && Math.min(8, Math.floor((luckyNum - 10) / 10)) === cIdx))
+                    ? luckyNum
+                    : null;
+
+            return pickSpreadColumnNumbers({
+                pool: list,
+                count: 3,
+                colKey: `90c${cIdx}`,
+                usedPairsSet,
+                mustIncludeNum: safeLucky,
+                allowConsecutive: Math.random() < 0.45,
+            });
         });
 
         const grid = [
@@ -202,13 +326,6 @@ const regenerateCardGridLocally = (card, { luckyNum = null, dislikedNum = null }
             }
         }
 
-        if (luckyNum && luckyNum >= 1 && luckyNum <= 90 && !excluded.has(luckyNum)) {
-            const targetCol = Math.min(8, Math.floor((luckyNum - 10) / 10));
-            const safeCol = luckyNum <= 9 ? 0 : targetCol;
-            const rowIdx = Math.floor(Math.random() * 3);
-            grid[rowIdx][safeCol] = luckyNum;
-        }
-
         return { ...card, grid };
     }
 
@@ -219,13 +336,29 @@ const regenerateCardGridLocally = (card, { luckyNum = null, dislikedNum = null }
         [46, 60],
         [61, 75],
     ];
+    const colLetters = ['B', 'I', 'N', 'G', 'O'];
+
     const colsData = colBounds.map(([start, end], cIdx) => {
         const pool = [];
         for (let n = start; n <= end; n++) {
             if (!excluded.has(n)) pool.push(n);
         }
         const needed = cIdx === 2 ? 4 : 5;
-        return pickRandomFromPool(pool, needed).sort((a, b) => a - b);
+        const safeLucky =
+            luckyNum &&
+                !excluded.has(luckyNum) &&
+                Math.min(4, Math.floor((luckyNum - 1) / 15)) === cIdx
+                ? luckyNum
+                : null;
+
+        return pickSpreadColumnNumbers({
+            pool,
+            count: needed,
+            colKey: `75${colLetters[cIdx]}`,
+            usedPairsSet,
+            mustIncludeNum: safeLucky,
+            allowConsecutive: Math.random() < 0.5,
+        });
     });
 
     const grid = [];
@@ -244,21 +377,16 @@ const regenerateCardGridLocally = (card, { luckyNum = null, dislikedNum = null }
         grid.push(row);
     }
 
-    if (luckyNum && luckyNum >= 1 && luckyNum <= 75 && !excluded.has(luckyNum)) {
-        const colIdx = Math.min(4, Math.floor((luckyNum - 1) / 15));
-        let rowIdx = Math.floor(Math.random() * 5);
-        if (colIdx === 2 && rowIdx === 2) rowIdx = 0;
-        grid[rowIdx][colIdx] = luckyNum;
-    }
-
     return { ...card, grid };
 };
 
 const applyLocalCardSwap = (isChangingAll, luckyNum, dislikedNum) => {
+    const usedPairsSet = new Set();
     localCards.value = localCards.value.map((card) => {
-        const matchesTarget = isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
+        const matchesTarget =
+            isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
         return matchesTarget
-            ? regenerateCardGridLocally(card, { luckyNum, dislikedNum })
+            ? regenerateCardGridLocally(card, { luckyNum, dislikedNum, usedPairsSet })
             : card;
     });
     showSwapModal.value = false;
@@ -362,7 +490,6 @@ const EMOJI_BASE_OPTIONS = [
     { key: 'desilusion', emoji: '💩', label: 'este carton apesta' },
     { key: 'en_serio', emoji: '🤡', label: 'es en serio?' },
     { key: 'es_mio', emoji: '😈', label: 'esta ronda es mia!!' },
-    
 ];
 
 const MISSING_COUNTDOWN_OPTIONS = [
@@ -1785,7 +1912,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                            }}s</strong>.
+                                }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"
