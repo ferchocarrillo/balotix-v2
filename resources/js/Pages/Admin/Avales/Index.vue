@@ -14,7 +14,7 @@ const props = defineProps({
             todos: 0,
             pendiente_revision: 0,
             verificando_contacto: 0,
-            aprobado: 0,
+            aprobado_comercial: 0,
             rechazado: 0,
         }),
     },
@@ -83,7 +83,7 @@ const rejectRequest = (solicitud) => {
 
 const badgeClass = (status) => {
     switch (status) {
-        case 'aprobado':
+        case 'aprobado_comercial':
             return 'bg-emerald-100 text-emerald-800 border-emerald-200';
         case 'rechazado':
             return 'bg-rose-100 text-rose-800 border-rose-200';
@@ -98,7 +98,7 @@ const badgeClass = (status) => {
 
 const statusLabel = (status) => {
     switch (status) {
-        case 'aprobado':
+        case 'aprobado_comercial':
             return 'Aprobado';
         case 'rechazado':
             return 'Rechazado';
@@ -150,13 +150,13 @@ const statusLabel = (status) => {
                     ]">
                         Verificando contacto ({{ counts.verificando_contacto }})
                     </button>
-                    <button type="button" @click="applyFilters('aprobado')" :class="[
+                    <button type="button" @click="applyFilters('aprobado_comercial')" :class="[
                         'px-3 py-1.5 rounded-md text-sm font-medium border',
-                        statusFilter === 'aprobado'
+                        statusFilter === 'aprobado_comercial'
                             ? 'bg-emerald-600 text-white border-emerald-600'
                             : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     ]">
-                        Aprobados ({{ counts.aprobado }})
+                        Aprobados ({{ counts.aprobado_comercial }})
                     </button>
                     <button type="button" @click="applyFilters('rechazado')" :class="[
                         'px-3 py-1.5 rounded-md text-sm font-medium border',
@@ -242,7 +242,7 @@ const statusLabel = (status) => {
                                 </td>
                                 <td class="px-4 py-3 text-right space-x-2 whitespace-nowrap">
                                     <button type="button"
-                                        :disabled="processingId === item.id || item.commercial_approval_status === 'aprobado'"
+                                        :disabled="processingId === item.id || item.commercial_approval_status === 'aprobado_comercial'"
                                         @click="approveRequest(item)"
                                         class="px-3 py-1.5 rounded-md text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40">
                                         Aprobar

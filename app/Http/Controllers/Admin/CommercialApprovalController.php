@@ -16,7 +16,7 @@ class CommercialApprovalController extends Controller
     private const VALID_STATUSES = [
         'verificando_contacto',
         'pendiente_revision',
-        'aprobado',
+        'aprobado_comercial',
         'rechazado',
     ];
 
@@ -52,7 +52,7 @@ class CommercialApprovalController extends Controller
                 WHEN 'pendiente_revision' THEN 1
                 WHEN 'verificando_contacto' THEN 2
                 WHEN 'rechazado' THEN 3
-                WHEN 'aprobado' THEN 4
+                WHEN 'aprobado_comercial' THEN 4
                 ELSE 5 END")
             ->orderByDesc('updated_at')
             ->get()
@@ -82,7 +82,7 @@ class CommercialApprovalController extends Controller
             'todos' => (clone $baseQuery)->count(),
             'pendiente_revision' => (clone $baseQuery)->where('commercial_approval_status', 'pendiente_revision')->count(),
             'verificando_contacto' => (clone $baseQuery)->where('commercial_approval_status', 'verificando_contacto')->count(),
-            'aprobado' => (clone $baseQuery)->where('commercial_approval_status', 'aprobado')->count(),
+            'aprobado_comercial' => (clone $baseQuery)->where('commercial_approval_status', 'aprobado_comercial')->count(),
             'rechazado' => (clone $baseQuery)->where('commercial_approval_status', 'rechazado')->count(),
         ];
 
@@ -110,7 +110,7 @@ class CommercialApprovalController extends Controller
     public function approve(User $user)
     {
         $user->forceFill([
-            'commercial_approval_status' => 'aprobado',
+            'commercial_approval_status' => 'aprobado_comercial',
         ])->save();
 
         if (Role::where('name', 'Organizador')->exists() && !$user->hasRole('Organizador')) {
