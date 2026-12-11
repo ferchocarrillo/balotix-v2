@@ -11,6 +11,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicBingoLobbyController;
 use App\Http\Controllers\SuperAdmin\BingoLobbyAdController;
 use App\Http\Controllers\SuperAdmin\BingoRoomController;
+use App\Http\Controllers\Admin\CommercialApprovalController;
 use App\Models\BingoRoom;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -636,6 +637,12 @@ Route::middleware(['auth', 'verified', 'role:Super Administrador'])
         Route::get('/legal', [LegalDocumentController::class, 'index'])->name('legal.index');
         Route::post('/legal', [LegalDocumentController::class, 'store'])->name('legal.store');
         Route::delete('/legal/{legalDocument}', [LegalDocumentController::class, 'destroy'])->name('legal.destroy');
+
+    Route::get('/avales', [CommercialApprovalController::class, 'index'])->name('avales.index');
+    Route::get('/avales/{user}/documento', [CommercialApprovalController::class, 'document'])->name('avales.documento');
+    Route::post('/avales/{user}/aprobar', [CommercialApprovalController::class, 'approve'])->name('avales.approve');
+    Route::post('/avales/{user}/rechazar', [CommercialApprovalController::class, 'reject'])->name('avales.reject');
+
     });
 
 /*

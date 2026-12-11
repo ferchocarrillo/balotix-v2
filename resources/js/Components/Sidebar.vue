@@ -113,6 +113,11 @@ const hasPermission = (permission) => {
                     :class="route().current('admin.legal.*') ? 'bg-slate-800 text-white font-semibold' : 'hover:bg-slate-800/50 text-slate-400 hover:text-white'">
                     ⚖️ Documentación Legal
                 </Link>
+                <Link v-if="route().has('admin.avales.index')" :href="route('admin.avales.index')"
+                    :class="route().current('admin.avales.*') ? 'bg-slate-800 text-white font-semibold' : 'hover:bg-slate-800/50 text-slate-400 hover:text-white'"
+                    class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs transition">
+                    <span>Avales</span>
+                </Link>
             </template>
         </nav>
 
