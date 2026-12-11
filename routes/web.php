@@ -302,6 +302,9 @@ Route::middleware(['auth', 'verified'])->group(function () use (
         $salasOrganizador = BingoRoom::where(function ($q) use ($user) {
             $q->where('admin_id', $user->id)->orWhere('created_by', $user->id);
         })
+            ->where(function ($q) {
+                $q->whereNull('billing_type')->orWhere('billing_type', '!=', 'wallet_recharge');
+            })
             ->latest()
             ->get()
             ->map(fn(BingoRoom $room) => [
@@ -458,6 +461,89 @@ Route::middleware(['auth', 'verified'])->group(function () use (
             'estado' => $user->commercial_approval_status ?? 'verificando_contacto',
         ]);
     })->middleware('throttle:15,1')->name('dashboard.commercial.otp.verify');
+
+    Route::post('/dashboard/bolsa/recargar', function (Request $request) use ($obtenerTarifas) {
+        $tarifas = $obtenerTarifas();
+        $minima = (int) ($tarifas['bolsa']['recarga_minima'] ?? 20000);
+
+        $validated = $request->validate([
+            'monto' => ['required', 'integer', "min:{$minima}", 'max:50000000'],
+        ]);
+
+        $user = $request->user();
+
+        if (($user->commercial_approval_status ?? 'no_solicitado') !== 'aprobado_comercial') {
+            return response()->json([
+                'message' => 'Tu cuenta aún no tiene el aval comercial aprobado para recargar la Bolsa de Dinero.',
+            ], 403);
+        }
+
+        $monto = (int) $validated['monto'];
+
+        $recargaPendienteDuplicada = BingoRoom::where(function ($q) use ($user) {
+            $q->where('admin_id', $user->id)->orWhere('created_by', $user->id);
+        })
+            ->where('billing_type', 'wallet_recharge')
+            ->where('status', 'pending_payment')
+            ->where('payment_status', 'pending')
+            ->where('calculated_price', $monto)
+            ->latest('id')
+            ->first();
+
+        if ($recargaPendienteDuplicada) {
+            return response()->json([
+                'duplicada' => true,
+                'message' => 'Ya tienes una orden de recarga pendiente con este mismo monto.',
+                'orden' => [
+                    'room_id' => $recargaPendienteDuplicada->id,
+                    'sala_nombre' => $recargaPendienteDuplicada->name,
+                    'sala_codigo' => $recargaPendienteDuplicada->code,
+                    'paquete' => 'bolsa',
+                    'referencia' => $recargaPendienteDuplicada->payment_reference ?: ('REC-' . $recargaPendienteDuplicada->id),
+                    'monto' => (int) round((float) $recargaPendienteDuplicada->calculated_price),
+                    'moneda' => 'COP',
+                    'estado' => $recargaPendienteDuplicada->status,
+                ],
+            ], 200);
+        }
+
+        $reference = 'REC-' . now()->format('YmdHis') . '-' . strtoupper(Str::random(5));
+
+        $room = BingoRoom::create([
+            'name' => 'Recarga Bolsa Comercial — ' . $user->name,
+            'created_by' => $user->id,
+            'admin_id' => $user->id,
+            'billing_type' => 'wallet_recharge',
+            'purchased_rooms' => 0,
+            'max_cards_allowed' => 0,
+            'max_rounds_allowed' => 0,
+            'calculated_price' => $monto,
+            'payment_status' => 'pending',
+            'payment_reference' => $reference,
+            'amount_paid' => 0,
+            'ball_type' => '75',
+            'winning_patterns' => ['line'],
+            'draw_mode' => 'manual',
+            'auto_draw_seconds' => 5,
+            'announcer_voice' => 'female',
+            'current_round' => 1,
+            'status' => 'pending_payment',
+        ]);
+
+        return response()->json([
+            'duplicada' => false,
+            'orden' => [
+                'room_id' => $room->id,
+                'sala_nombre' => $room->name,
+                'sala_codigo' => $room->code,
+                'paquete' => 'bolsa',
+                'referencia' => $reference,
+                'monto' => $monto,
+                'moneda' => 'COP',
+                'estado' => $room->status,
+            ],
+        ], 201);
+    })->name('dashboard.wallet.recharge.store');
 
     Route::post('/dashboard/paquetes/solicitar-manual', function (Request $request) use (
         $obtenerTarifas,
@@ -638,11 +724,10 @@ Route::middleware(['auth', 'verified', 'role:Super Administrador'])
         Route::post('/legal', [LegalDocumentController::class, 'store'])->name('legal.store');
         Route::delete('/legal/{legalDocument}', [LegalDocumentController::class, 'destroy'])->name('legal.destroy');
 
-    Route::get('/avales', [CommercialApprovalController::class, 'index'])->name('avales.index');
-    Route::get('/avales/{user}/documento', [CommercialApprovalController::class, 'document'])->name('avales.documento');
-    Route::post('/avales/{user}/aprobar', [CommercialApprovalController::class, 'approve'])->name('avales.approve');
-    Route::post('/avales/{user}/rechazar', [CommercialApprovalController::class, 'reject'])->name('avales.reject');
-
+        Route::get('/avales', [CommercialApprovalController::class, 'index'])->name('avales.index');
+        Route::get('/avales/{user}/documento', [CommercialApprovalController::class, 'document'])->name('avales.documento');
+        Route::post('/avales/{user}/aprobar', [CommercialApprovalController::class, 'approve'])->name('avales.approve');
+        Route::post('/avales/{user}/rechazar', [CommercialApprovalController::class, 'reject'])->name('avales.reject');
     });
 
 /*

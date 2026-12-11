@@ -92,6 +92,10 @@ const procesandoPago = ref(false);
 const ordenRecaudoActiva = ref(null);
 const PAQUETE_PENDIENTE_KEY = 'balotix_paquete_pendiente';
 
+// Recarga de Bolsa de Dinero Comercial
+const montoRecargaBolsa = ref(props.tarifas?.bolsa?.recarga_minima || 20000);
+const recargandoBolsa = ref(false);
+
 // Estado y formulario de Aval Comercial (Persona Natural / Promotor)
 const mostrarModalAval = ref(false);
 const solicitudRegistradaEnSesion = ref(false);
@@ -289,6 +293,31 @@ const verificarCodigoOtp = async (canal) => {
         Swal.fire('Atención', msg, 'error');
     } finally {
         verificandoOtp.value[canal] = false;
+    }
+};
+
+const recargarBolsa = async () => {
+    if (recargandoBolsa.value) return;
+    const minima = Number(props.tarifas?.bolsa?.recarga_minima || 20000);
+    const monto = Number(montoRecargaBolsa.value || 0);
+
+    if (!Number.isFinite(monto) || monto < minima) {
+        Swal.fire('Monto mínimo', `El monto de recarga debe ser de al menos ${formatoCOP(minima)} COP.`, 'warning');
+        return;
+    }
+
+    recargandoBolsa.value = true;
+    try {
+        const { data } = await axios.post('/dashboard/bolsa/recargar', { monto });
+        mostrarModalAval.value = false;
+        ordenRecaudoActiva.value = data.orden;
+        router.reload({ only: ['salasOrganizador', 'planActivo', 'statsSuperAdmin', 'avalComercial'] });
+    } catch (err) {
+        const errors = err?.response?.data?.errors;
+        const firstError = errors ? Object.values(errors).flat()[0] : null;
+        Swal.fire('Atención', firstError || err?.response?.data?.message || 'No se pudo generar la orden de recarga.', 'error');
+    } finally {
+        recargandoBolsa.value = false;
     }
 };
 
@@ -630,7 +659,7 @@ const eliminarSalaPendiente = async (sala) => {
                             <p class="mt-1 text-xs text-slate-300 leading-relaxed">
                                 <template v-if="avalComercial?.estado === 'aprobado_comercial'">
                                     Cuotas fijas: <strong>{{ formatoCOP(tarifas?.bolsa?.precio_apertura_sala || 15000)
-                                        }}</strong> sala (Ronda 1),
+                                    }}</strong> sala (Ronda 1),
                                     <strong>{{ formatoCOP(tarifas?.bolsa?.precio_ronda_extra || 12000) }}</strong> ronda
                                     extra y
                                     <strong>{{ formatoCOP(tarifas?.bolsa?.precio_carton_fijo || 450) }}</strong>/cartón
@@ -750,8 +779,8 @@ const eliminarSalaPendiente = async (sala) => {
                         </h3>
                         <p class="text-xs text-slate-400">
                             <template v-if="avalComercial?.estado === 'aprobado_comercial'">
-                                Tu aval comercial está aprobado y activo. Aquí puedes consultar el estado de tu bolsa y
-                                las reglas vigentes de operación comercial.
+                                Tu aval comercial está aprobado y activo. Aquí puedes consultar el saldo de tu bolsa,
+                                generar una recarga y revisar las reglas vigentes.
                             </template>
                             <template v-else>
                                 1) Guarda tu solicitud con tu cédula. 2) Luego solicita y valida los códigos OTP de
@@ -776,8 +805,8 @@ const eliminarSalaPendiente = async (sala) => {
                             </span>
                         </div>
                         <p class="text-slate-200 leading-relaxed">
-                            Ya cuentas con aval comercial aprobado para operar salas con Bolsa de Dinero y gestionar tus
-                            paquetes y eventos desde tu panel.
+                            Ya cuentas con aval comercial aprobado para operar bajo el esquema de Bolsa de Dinero
+                            comercial con cuotas fijas y sin depender de paquetes estándar.
                         </p>
                     </div>
 
@@ -794,7 +823,7 @@ const eliminarSalaPendiente = async (sala) => {
                             <li>
                                 Apertura fija de sala (Ronda 1) a
                                 <strong class="text-white">{{ formatoCOP(tarifas?.bolsa?.precio_apertura_sala || 15000)
-                                    }}
+                                }}
                                     COP</strong>
                                 y ronda extra a
                                 <strong class="text-white">{{ formatoCOP(tarifas?.bolsa?.precio_ronda_extra || 12000) }}
@@ -810,16 +839,34 @@ const eliminarSalaPendiente = async (sala) => {
                         </ul>
                     </div>
 
-                    <div class="flex justify-end gap-2.5 pt-2 border-t border-slate-800">
-                        <button type="button" @click="mostrarModalAval = false"
-                            class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700">
-                            Cerrar
-                        </button>
-                        <button type="button" @click="mostrarModalAval = false; mostrarConfigurador = true"
-                            class="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2 text-xs font-bold text-white hover:from-blue-500 hover:to-indigo-500 transition">
-                            Configurar Paquete
-                        </button>
-                    </div>
+                    <form @submit.prevent="recargarBolsa"
+                        class="rounded-xl border border-amber-500/30 bg-[#070B14]/80 p-4 space-y-3">
+                        <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+                            <div class="flex-1">
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1">
+                                    Monto a Recargar (COP)
+                                </label>
+                                <input v-model.number="montoRecargaBolsa" type="number" step="1000"
+                                    :min="tarifas?.bolsa?.recarga_minima || 20000" required
+                                    class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-xs font-semibold text-white" />
+                                <p class="mt-1 text-[11px] text-slate-400">
+                                    Mínimo: {{ formatoCOP(tarifas?.bolsa?.recarga_minima || 20000) }} COP. Se generará
+                                    una orden con referencia y canales de recaudo directo.
+                                </p>
+                            </div>
+
+                            <div class="flex justify-end gap-2.5">
+                                <button type="button" @click="mostrarModalAval = false"
+                                    class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700">
+                                    Cerrar
+                                </button>
+                                <button type="submit" :disabled="recargandoBolsa"
+                                    class="rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition whitespace-nowrap">
+                                    {{ recargandoBolsa ? 'Generando...' : 'Recargar Bolsa' }}
+                                </button>
+                            </div>
+                        </div>
+                    </form>
                 </div>
 
                 <!-- Flujo de Solicitud y OTP cuando aún no está aprobado -->
