@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\CommercialApprovalController;
 use App\Http\Controllers\Admin\LegalDocumentController;
 use App\Http\Controllers\Admin\RolePermissionController;
 use App\Http\Controllers\Admin\SettingController;
@@ -11,7 +12,6 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicBingoLobbyController;
 use App\Http\Controllers\SuperAdmin\BingoLobbyAdController;
 use App\Http\Controllers\SuperAdmin\BingoRoomController;
-use App\Http\Controllers\Admin\CommercialApprovalController;
 use App\Models\BingoRoom;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -241,7 +241,7 @@ Route::get('/', function () use ($obtenerTarifas) {
         'canLogin' => Route::has('login'),
         'canRegister' => Route::has('register'),
         'tarifas' => $obtenerTarifas(),
-        'puedeUsarDemo' => !$cookieUsada && ($user ? is_null($user->demo_used_at ?? null) : true),
+        'puedeUsarDemo' => ! $cookieUsada && ($user ? is_null($user->demo_used_at ?? null) : true),
     ]);
 })->name('home');
 
@@ -302,8 +302,9 @@ Route::middleware(['auth', 'verified'])->group(function () use (
         $salasOrganizador = BingoRoom::where(function ($q) use ($user) {
             $q->where('admin_id', $user->id)->orWhere('created_by', $user->id);
         })
+            ->where('name', 'not like', 'Recarga Bolsa Comercial — %')
             ->where(function ($q) {
-                $q->whereNull('billing_type')->orWhere('billing_type', '!=', 'wallet_recharge');
+                $q->whereNull('payment_reference')->orWhere('payment_reference', 'not like', 'REC-%');
             })
             ->latest()
             ->get()
@@ -325,8 +326,8 @@ Route::middleware(['auth', 'verified'])->group(function () use (
             'avalComercial' => [
                 'estado' => $user->commercial_approval_status ?? 'no_solicitado',
                 'saldo_bolsa' => (int) ($user->wallet_balance ?? 0),
-                'email_verificado_otp' => !is_null($user->commercial_email_verified_at ?? null),
-                'whatsapp_verificado_otp' => !is_null($user->commercial_whatsapp_verified_at ?? null),
+                'email_verificado_otp' => ! is_null($user->commercial_email_verified_at ?? null),
+                'whatsapp_verificado_otp' => ! is_null($user->commercial_whatsapp_verified_at ?? null),
             ],
         ]);
     })->name('dashboard');
@@ -422,16 +423,17 @@ Route::middleware(['auth', 'verified'])->group(function () use (
         $cacheKey = "balotix:otp:{$canal}:user:{$user->id}";
         $payload = Cache::get($cacheKey);
 
-        if (!$payload) {
+        if (! $payload) {
             return response()->json(['message' => 'El código OTP expiró o no existe. Solicita uno nuevo.'], 422);
         }
 
         if ((int) ($payload['intentos'] ?? 0) >= 5) {
             Cache::forget($cacheKey);
+
             return response()->json(['message' => 'Superaste el límite de intentos. Solicita un nuevo código.'], 429);
         }
 
-        if (!Hash::check($validated['codigo'], (string) $payload['hash'])) {
+        if (! Hash::check($validated['codigo'], (string) $payload['hash'])) {
             $payload['intentos'] = (int) ($payload['intentos'] ?? 0) + 1;
             Cache::put($cacheKey, $payload, now()->addMinutes(15));
 
@@ -446,8 +448,8 @@ Route::middleware(['auth', 'verified'])->group(function () use (
             $user->forceFill(['commercial_whatsapp_verified_at' => now()])->save();
         }
 
-        $ambosVerificados = !is_null($user->commercial_email_verified_at)
-            && !is_null($user->commercial_whatsapp_verified_at);
+        $ambosVerificados = ! is_null($user->commercial_email_verified_at)
+            && ! is_null($user->commercial_whatsapp_verified_at);
 
         if ($ambosVerificados && ($user->commercial_approval_status ?? null) === 'verificando_contacto') {
             $user->forceFill(['commercial_approval_status' => 'pendiente_revision'])->save();
@@ -456,8 +458,8 @@ Route::middleware(['auth', 'verified'])->group(function () use (
         return response()->json([
             'ok' => true,
             'canal' => $canal,
-            'email_verificado_otp' => !is_null($user->commercial_email_verified_at),
-            'whatsapp_verificado_otp' => !is_null($user->commercial_whatsapp_verified_at),
+            'email_verificado_otp' => ! is_null($user->commercial_email_verified_at),
+            'whatsapp_verificado_otp' => ! is_null($user->commercial_whatsapp_verified_at),
             'estado' => $user->commercial_approval_status ?? 'verificando_contacto',
         ]);
     })->middleware('throttle:15,1')->name('dashboard.commercial.otp.verify');
@@ -483,7 +485,7 @@ Route::middleware(['auth', 'verified'])->group(function () use (
         $recargaPendienteDuplicada = BingoRoom::where(function ($q) use ($user) {
             $q->where('admin_id', $user->id)->orWhere('created_by', $user->id);
         })
-            ->where('billing_type', 'wallet_recharge')
+            ->where('name', 'like', 'Recarga Bolsa Comercial — %')
             ->where('status', 'pending_payment')
             ->where('payment_status', 'pending')
             ->where('calculated_price', $monto)
@@ -513,7 +515,7 @@ Route::middleware(['auth', 'verified'])->group(function () use (
             'name' => 'Recarga Bolsa Comercial — ' . $user->name,
             'created_by' => $user->id,
             'admin_id' => $user->id,
-            'billing_type' => 'wallet_recharge',
+            'billing_type' => 'paid',
             'purchased_rooms' => 0,
             'max_cards_allowed' => 0,
             'max_rounds_allowed' => 0,
