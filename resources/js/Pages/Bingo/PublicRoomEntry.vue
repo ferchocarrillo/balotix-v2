@@ -501,6 +501,62 @@ const handleFirstUserGesture = () => {
     unlockBrowserAudio();
 };
 
+// 4. MODAL DE CORTESÍA (NOMBRE + CELULAR -> SALA DE ESPERA) Y CONSULTA POR CELULAR
+const showCourtesyModal = ref(false);
+const phoneInput = ref(props.searchedPhone || '');
+const activeTab = ref('lookup');
+
+const REF_STORAGE_KEY = `balotix_ref_${props.room.code}`;
+
+const resolveInitialSellerCode = () => {
+    if (props.referralCode) {
+        if (typeof window !== 'undefined') {
+            window.localStorage.setItem(REF_STORAGE_KEY, props.referralCode.toUpperCase());
+        }
+        return props.referralCode.toUpperCase();
+    }
+    if (typeof window !== 'undefined') {
+        return (window.localStorage.getItem(REF_STORAGE_KEY) || '').toUpperCase();
+    }
+    return '';
+};
+
+const activeSellerCode = ref(resolveInitialSellerCode());
+
+const reserveForm = useForm({
+    player_name: '',
+    player_phone: props.searchedPhone || '',
+    cards_quantity: isCourtesyRoom.value ? 1 : 4,
+    payment_method: isCourtesyRoom.value ? 'cortesia' : 'nequi',
+    transaction_reference: '',
+    seller_code: activeSellerCode.value,
+});
+
+const openCourtesyModal = () => {
+    unlockBrowserAudio();
+    if (!reserveForm.player_phone && phoneInput.value) {
+        reserveForm.player_phone = phoneInput.value.replace(/\D+/g, '');
+    }
+    showCourtesyModal.value = true;
+};
+
+const closeCourtesyModal = () => {
+    showCourtesyModal.value = false;
+};
+
+watch(
+    () => [isCourtesyRoom.value, props.playerSummary],
+    ([courtesy, summary]) => {
+        if (courtesy && !summary) {
+            showCourtesyModal.value = true;
+        } else if (summary && !summary.not_found) {
+            showCourtesyModal.value = false;
+            activeTab.value = 'lookup';
+        }
+    },
+    { immediate: true }
+);
+
 onMounted(() => {
     attemptPlayLobbyVideo();
     window.addEventListener('pointerdown', handleFirstUserGesture, { once: true });
@@ -544,6 +600,10 @@ onUnmounted(() => {
 
 const activateQuickAction = (tab) => {
     unlockBrowserAudio();
+    if (tab === 'reserve' && isCourtesyRoom.value) {
+        openCourtesyModal();
+        return;
+    }
     activeTab.value = tab;
     if (tab === 'lookup' && phoneInputRef.value) {
         phoneInputRef.value.focus();
@@ -551,40 +611,6 @@ const activateQuickAction = (tab) => {
         cardsSectionRef.value.scrollIntoView({ behavior: 'smooth' });
     }
 };
-
-// 4. CONSULTA DE CARTONES POR NÚMERO Y REGISTRO DE CORTESÍA CON REDIRECCIÓN INMEDIATA A SALA DE ESPERA
-const phoneInput = ref(props.searchedPhone || '');
-const activeTab = ref(
-    isCourtesyRoom.value && !props.playerSummary ? 'reserve' : 'lookup'
-);
-
-watch(
-    () => [isCourtesyRoom.value, props.playerSummary],
-    ([courtesy, summary]) => {
-        if (courtesy && !summary) {
-            activeTab.value = 'reserve';
-        } else if (summary && !summary.not_found) {
-            activeTab.value = 'lookup';
-        }
-    }
-);
-
-const REF_STORAGE_KEY = `balotix_ref_${props.room.code}`;
-
-const resolveInitialSellerCode = () => {
-    if (props.referralCode) {
-        if (typeof window !== 'undefined') {
-            window.localStorage.setItem(REF_STORAGE_KEY, props.referralCode.toUpperCase());
-        }
-        return props.referralCode.toUpperCase();
-    }
-    if (typeof window !== 'undefined') {
-        return (window.localStorage.getItem(REF_STORAGE_KEY) || '').toUpperCase();
-    }
-    return '';
-};
-
-const activeSellerCode = ref(resolveInitialSellerCode());
 
 const pricingTiers = computed(() => {
     const tiers = props.room.pricing_tiers || {};
@@ -634,15 +660,6 @@ const searchPlayer = () => {
     );
 };
 
-const reserveForm = useForm({
-    player_name: '',
-    player_phone: props.searchedPhone || '',
-    cards_quantity: isCourtesyRoom.value ? 1 : 4,
-    payment_method: isCourtesyRoom.value ? 'cortesia' : 'nequi',
-    transaction_reference: '',
-    seller_code: activeSellerCode.value,
-});
-
 watch(isCourtesyRoom, (courtesy) => {
     if (courtesy) {
         reserveForm.payment_method = 'cortesia';
@@ -653,15 +670,6 @@ watch(isCourtesyRoom, (courtesy) => {
         reserveForm.payment_method = 'nequi';
     }
 });
-
-const redirectToWaitingRoom = (cleanPhone) => {
-    router.visit(
-        route('bingo.live-play', {
-            code: props.room.code,
-            phone: cleanPhone,
-        })
-    );
-};
 
 const submitReservation = () => {
     unlockBrowserAudio();
@@ -683,13 +691,20 @@ const submitReservation = () => {
     reserveForm.post(route('bingo.public-reserve', props.room.code), {
         preserveScroll: true,
         onSuccess: () => {
+            showCourtesyModal.value = false;
+            phoneInput.value = cleanPhone;
+
             if (isCourtesyRoom.value) {
-                redirectToWaitingRoom(cleanPhone);
+                router.visit(
+                    route('bingo.live-play', {
+                        code: props.room.code,
+                        phone: cleanPhone,
+                    })
+                );
                 return;
             }
 
             activeTab.value = 'lookup';
-            phoneInput.value = cleanPhone;
             Swal.fire(
                 '¡Cartones Apartados!',
                 'Tu solicitud quedó registrada en la caja del organizador. En cuanto validen tu transferencia/Nequi se liberarán tus cartones aquí.',
@@ -873,7 +888,7 @@ const tickerItems = computed(() => {
                 <div v-else class="text-center">
                     <span class="text-[11px] font-black text-emerald-400">
                         {{ isCourtesyRoom
-                            ? '🎁 ¡Bingo de cortesía! Registra tu nombre y celular para pasar directo a la sala de espera.'
+                            ? '🎁 ¡Bingo de cortesía! Registra tu nombre y celular para pasar a la sala de espera.'
                             : '🎱 ¡Sala abierta! Consulta tus cartones o aparta aquí mismo.' }}
                     </span>
                 </div>
@@ -952,7 +967,7 @@ const tickerItems = computed(() => {
                 <div class="grid grid-cols-3 gap-2">
                     <button type="button" @click="activateQuickAction('lookup')"
                         class="py-1.5 px-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow transition truncate">
-                        {{ isCourtesyRoom ? '🔢 Ingresar Número' : '🎟️ Mis Cartones' }}
+                        {{ isCourtesyRoom ? '🔢 Ingresar Celular' : '🎟️ Mis Cartones' }}
                     </button>
                     <button type="button" @click="activateQuickAction('reserve')"
                         class="py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition truncate">
@@ -977,7 +992,7 @@ const tickerItems = computed(() => {
                                 <strong class="text-amber-400">{{ formatCOP(pricingTiers[4]) }}</strong>
                             </p>
                             <p v-else class="text-[11px] text-emerald-300/90 truncate">
-                                Registra nombre y celular para ir a la sala de espera, o ingresa tu número para
+                                Registra tu nombre y celular para ir a la sala de espera, o ingresa tu teléfono para
                                 continuar.
                             </p>
                         </div>
@@ -985,25 +1000,32 @@ const tickerItems = computed(() => {
                         <div class="flex rounded-lg bg-[#0E1525] p-0.5 border border-slate-800 text-[11px] shrink-0">
                             <button type="button" @click="activeTab = 'lookup'"
                                 :class="['px-2.5 py-1 rounded-md font-bold transition', activeTab === 'lookup' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white']">
-                                {{ isCourtesyRoom ? 'Mi número' : 'Mis cartones' }}
+                                {{ isCourtesyRoom ? 'Mi celular' : 'Mis cartones' }}
                             </button>
-                            <button type="button" @click="activeTab = 'reserve'"
-                                :class="['px-2.5 py-1 rounded-md font-bold transition', activeTab === 'reserve' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white']">
+                            <button type="button"
+                                @click="isCourtesyRoom ? openCourtesyModal() : (activeTab = 'reserve')"
+                                :class="['px-2.5 py-1 rounded-md font-bold transition', (!isCourtesyRoom && activeTab === 'reserve') ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white']">
                                 {{ isCourtesyRoom ? 'Registro QR' : '+ Apartar' }}
                             </button>
                         </div>
                     </div>
 
-                    <!-- PESTAÑA A: INGRESAR NÚMERO / CONSULTAR CARTONES -->
-                    <div v-if="activeTab === 'lookup'" class="space-y-3">
+                    <!-- PESTAÑA A: CONSULTAR POR CELULAR / CONTINUAR -->
+                    <div v-if="activeTab === 'lookup' || isCourtesyRoom" class="space-y-3">
                         <form @submit.prevent="searchPlayer" class="space-y-2">
                             <input ref="phoneInputRef" v-model="phoneInput" type="tel" required
-                                :placeholder="isCourtesyRoom ? 'Ingresa tu número de celular para continuar (Ej: 3105551234)' : 'Tu número de celular / WhatsApp (Ej: 3105551234)'"
+                                :placeholder="isCourtesyRoom ? 'Ingresa tu número de celular (Ej: 3105551234)' : 'Tu número de celular / WhatsApp (Ej: 3105551234)'"
                                 class="block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
-                            <button type="submit"
-                                class="w-full py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition">
-                                {{ isCourtesyRoom ? 'Validar número y continuar' : 'Ver mis cartones' }}
-                            </button>
+                            <div class="flex gap-2">
+                                <button type="submit"
+                                    class="flex-1 py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition">
+                                    {{ isCourtesyRoom ? 'Entrar con mi celular' : 'Ver mis cartones' }}
+                                </button>
+                                <button v-if="isCourtesyRoom" type="button" @click="openCourtesyModal"
+                                    class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition shrink-0">
+                                    + Registrarme
+                                </button>
+                            </div>
                         </form>
 
                         <div v-if="localPlayerSummary">
@@ -1012,10 +1034,12 @@ const tickerItems = computed(() => {
                                 <span>No encontramos un registro con <strong>{{
                                     localPlayerSummary.searched_phone
                                         }}</strong>.</span>
-                                <button type="button"
-                                    @click="activeTab = 'reserve'; reserveForm.player_phone = localPlayerSummary.searched_phone"
-                                    class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-center">
-                                    {{ isCourtesyRoom ? 'Registrarme ahora →' : 'Apartar cartones ahora →' }}
+                                <button type="button" @click="() => {
+                                    reserveForm.player_phone = localPlayerSummary.searched_phone;
+                                    if (isCourtesyRoom) openCourtesyModal();
+                                    else activeTab = 'reserve';
+                                }" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-center">
+                                    {{ isCourtesyRoom ? 'Registrar nombre y celular →' : 'Apartar cartones ahora →' }}
                                 </button>
                             </div>
 
@@ -1034,7 +1058,7 @@ const tickerItems = computed(() => {
                                             cartón(es)</p>
                                         <p v-if="!isCourtesyRoom" class="text-[11px] text-slate-400">Valor total: {{
                                             formatCOP(localPlayerSummary.total_amount)
-                                        }}</p>
+                                            }}</p>
                                         <p v-else class="text-[11px] text-emerald-400 font-semibold">
                                             Cortesía sin cobro
                                         </p>
@@ -1067,7 +1091,7 @@ const tickerItems = computed(() => {
                                     <a v-if="canEnterTable" @click="unlockBrowserAudio"
                                         :href="route('bingo.live-play', { code: room.code, phone: localPlayerSummary.player_phone })"
                                         class="block w-full text-center py-3 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:brightness-110 text-slate-950 font-black text-sm shadow-xl transition">
-                                        🎮 CONTINUAR AL PROCESO DE JUEGO EN VIVO
+                                        🎮 CONTINUAR A LA SALA DE ESPERA / JUEGO EN VIVO
                                         <span v-if="shortStartCountdownText && !isCourtesyRoom" class="font-mono">
                                             (INICIA EN {{ shortStartCountdownText }})
                                         </span>
@@ -1155,134 +1179,151 @@ const tickerItems = computed(() => {
                         </div>
                     </div>
 
-                    <!-- PESTAÑA B: REGISTRO DIRECTO POR QR (CORTESÍA) O APARTADO DE CARTONES -->
+                    <!-- PESTAÑA B: APARTADO DE CARTONES (SALAS DE PAGO) -->
                     <form v-else @submit.prevent="submitReservation" class="space-y-3">
-                        <template v-if="isCourtesyRoom">
-                            <div
-                                class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200 flex items-center justify-between gap-2">
-                                <span>Sala <strong>{{ room.code }}</strong> · Sin cobro por cartones</span>
-                                <span class="font-mono font-bold text-emerald-300">Cortesía</span>
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <label class="block text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                                    Elige tu paquete (Máx. 4)
+                                </label>
+                                <span v-if="activeSellerCode"
+                                    class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-400/40">
+                                    Promotor: {{ activeSellerCode }}
+                                </span>
                             </div>
 
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-300">Nombre *</label>
-                                    <input v-model="reserveForm.player_name" type="text" required
-                                        placeholder="Ej: Laura Gómez"
-                                        class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
-                                </div>
-
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-300">Celular *</label>
-                                    <input v-model="reserveForm.player_phone" type="tel" required
-                                        placeholder="Ej: 3105551234"
-                                        class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
-                                </div>
-                            </div>
-
-                            <div class="flex justify-end pt-1">
-                                <button type="submit" :disabled="reserveForm.processing"
-                                    class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition">
-                                    {{ reserveForm.processing ? 'Redirigiendo...' : 'Ir a la Sala de Espera →' }}
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                <button v-for="qty in [1, 2, 3, 4]" :key="qty" type="button"
+                                    @click="reserveForm.cards_quantity = qty" :class="[
+                                        'relative rounded-xl border-2 p-2.5 text-left transition',
+                                        reserveForm.cards_quantity === qty
+                                            ? qty === 4
+                                                ? 'border-amber-400 bg-amber-400/15'
+                                                : 'border-emerald-400 bg-emerald-500/15'
+                                            : 'border-slate-800 bg-[#0E1525] hover:border-slate-700'
+                                    ]">
+                                    <p class="text-xs font-black text-white">
+                                        {{ qty }} {{ qty === 1 ? 'Cartón' : 'Cartones' }}
+                                    </p>
+                                    <p class="text-sm font-mono font-black text-emerald-400">
+                                        {{ formatCOP(pricingTiers[qty]) }}
+                                    </p>
                                 </button>
                             </div>
-                        </template>
+                        </div>
 
-                        <template v-else>
-                            <div class="space-y-1.5">
-                                <div class="flex items-center justify-between">
-                                    <label class="block text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                                        Elige tu paquete (Máx. 4)
-                                    </label>
-                                    <span v-if="activeSellerCode"
-                                        class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-400/40">
-                                        Promotor: {{ activeSellerCode }}
-                                    </span>
-                                </div>
-
-                                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                    <button v-for="qty in [1, 2, 3, 4]" :key="qty" type="button"
-                                        @click="reserveForm.cards_quantity = qty" :class="[
-                                            'relative rounded-xl border-2 p-2.5 text-left transition',
-                                            reserveForm.cards_quantity === qty
-                                                ? qty === 4
-                                                    ? 'border-amber-400 bg-amber-400/15'
-                                                    : 'border-emerald-400 bg-emerald-500/15'
-                                                : 'border-slate-800 bg-[#0E1525] hover:border-slate-700'
-                                        ]">
-                                        <p class="text-xs font-black text-white">
-                                            {{ qty }} {{ qty === 1 ? 'Cartón' : 'Cartones' }}
-                                        </p>
-                                        <p class="text-sm font-mono font-black text-emerald-400">
-                                            {{ formatCOP(pricingTiers[qty]) }}
-                                        </p>
-                                    </button>
-                                </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300">Tu Nombre Completo *</label>
+                                <input v-model="reserveForm.player_name" type="text" required
+                                    placeholder="Ej: Laura Gómez"
+                                    class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
                             </div>
 
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-300">Tu Nombre Completo
-                                        *</label>
-                                    <input v-model="reserveForm.player_name" type="text" required
-                                        placeholder="Ej: Laura Gómez"
-                                        class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
-                                </div>
-
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-300">Tu WhatsApp (Llave de
-                                        acceso)
-                                        *</label>
-                                    <input v-model="reserveForm.player_phone" type="tel" required
-                                        placeholder="Ej: 3105551234"
-                                        class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
-                                </div>
-
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-300">¿Cómo vas a pagar?</label>
-                                    <select v-model="reserveForm.payment_method"
-                                        class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2">
-                                        <option value="nequi">Nequi</option>
-                                        <option value="daviplata">Daviplata</option>
-                                        <option value="transferencia">Transferencia Bancaria</option>
-                                        <option value="efectivo">Efectivo al organizador / promotor</option>
-                                        <option value="por_definir">Apartar ahora y pagar después</option>
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label class="block text-xs font-semibold text-slate-300">Código Promotor / Vendedor
-                                        (opcional)</label>
-                                    <input v-model="reserveForm.seller_code" type="text" placeholder="Ej: CARLOS"
-                                        class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2 uppercase font-mono" />
-                                </div>
-
-                                <div class="sm:col-span-2">
-                                    <label class="block text-xs font-semibold text-slate-300">Número de Comprobante o
-                                        Nota
-                                        (opcional)</label>
-                                    <input v-model="reserveForm.transaction_reference" type="text"
-                                        placeholder="Ej: Ref Nequi M94821 o 'Pago enviado al promotor'"
-                                        class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
-                                </div>
-
-                                <div
-                                    class="sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
-                                    <p class="text-xs text-slate-300">
-                                        Total: <strong class="text-sm font-mono text-amber-400">{{
-                                            formatCOP(pricingTiers[reserveForm.cards_quantity]) }}</strong>
-                                    </p>
-                                    <button type="submit" :disabled="reserveForm.processing"
-                                        class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition">
-                                        Confirmar Reserva ({{ formatCOP(pricingTiers[reserveForm.cards_quantity]) }})
-                                    </button>
-                                </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300">Tu WhatsApp (Llave de acceso)
+                                    *</label>
+                                <input v-model="reserveForm.player_phone" type="tel" required
+                                    placeholder="Ej: 3105551234"
+                                    class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
                             </div>
-                        </template>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300">¿Cómo vas a pagar?</label>
+                                <select v-model="reserveForm.payment_method"
+                                    class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2">
+                                    <option value="nequi">Nequi</option>
+                                    <option value="daviplata">Daviplata</option>
+                                    <option value="transferencia">Transferencia Bancaria</option>
+                                    <option value="efectivo">Efectivo al organizador / promotor</option>
+                                    <option value="por_definir">Apartar ahora y pagar después</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-300">Código Promotor / Vendedor
+                                    (opcional)</label>
+                                <input v-model="reserveForm.seller_code" type="text" placeholder="Ej: CARLOS"
+                                    class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2 uppercase font-mono" />
+                            </div>
+
+                            <div class="sm:col-span-2">
+                                <label class="block text-xs font-semibold text-slate-300">Número de Comprobante o Nota
+                                    (opcional)</label>
+                                <input v-model="reserveForm.transaction_reference" type="text"
+                                    placeholder="Ej: Ref Nequi M94821 o 'Pago enviado al promotor'"
+                                    class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
+                            </div>
+
+                            <div
+                                class="sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                                <p class="text-xs text-slate-300">
+                                    Total: <strong class="text-sm font-mono text-amber-400">{{
+                                        formatCOP(pricingTiers[reserveForm.cards_quantity]) }}</strong>
+                                </p>
+                                <button type="submit" :disabled="reserveForm.processing"
+                                    class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs transition">
+                                    Confirmar Reserva ({{ formatCOP(pricingTiers[reserveForm.cards_quantity]) }})
+                                </button>
+                            </div>
+                        </div>
                     </form>
                 </div>
             </div>
         </section>
+
+        <!-- MODAL DE REGISTRO DE CORTESÍA AL ESCANEAR QR (NOMBRE + CELULAR -> SALA DE ESPERA) -->
+        <div v-if="isCourtesyRoom && showCourtesyModal"
+            class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            @click.self="closeCourtesyModal">
+            <div
+                class="w-full max-w-md rounded-2xl border-2 border-emerald-400/60 bg-[#0B0F19] p-5 space-y-4 shadow-2xl">
+                <div class="flex items-start justify-between gap-2 border-b border-slate-800 pb-3">
+                    <div>
+                        <span
+                            class="inline-block text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            BINGO DE CORTESÍA · SALA {{ room.code }}
+                        </span>
+                        <h3 class="text-base font-black text-white mt-1">
+                            Registra tus datos para entrar
+                        </h3>
+                        <p class="text-xs text-slate-400">
+                            Ingresa tu nombre y número de celular para pasar a la sala de espera.
+                        </p>
+                    </div>
+                    <button type="button" @click="closeCourtesyModal"
+                        class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold">
+                        ✕
+                    </button>
+                </div>
+
+                <form @submit.prevent="submitReservation" class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300">Nombre *</label>
+                        <input v-model="reserveForm.player_name" type="text" required autofocus
+                            placeholder="Ej: Laura Gómez"
+                            class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2.5" />
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300">Número de celular *</label>
+                        <input v-model="reserveForm.player_phone" type="tel" required placeholder="Ej: 3105551234"
+                            class="mt-1 block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2.5" />
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                        <button type="button" @click="closeCourtesyModal"
+                            class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold">
+                            Ya estoy registrado
+                        </button>
+                        <button type="submit" :disabled="reserveForm.processing"
+                            class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs transition">
+                            {{ reserveForm.processing ? 'Entrando...' : 'Entrar a la sala de espera →' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
 
         <!-- MODAL DE CAMBIO ÚNICO DE CARTÓN ANTES DE ENTRAR A JUGAR -->
         <div v-if="showSwapModal && isPreRoundOneSwapAvailable"
