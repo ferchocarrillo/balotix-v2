@@ -72,6 +72,7 @@ const isDownloading = ref(false);
 const selectedRoomForFlyer = ref(null);
 const createdRoom = ref(null);
 const bgImagePreviewUrl = ref(null);
+const isHydratingRoom = ref(false);
 
 const activeRoom = computed(
     () => createdRoom.value || selectedRoomForFlyer.value || props.initialRoom || null
@@ -88,6 +89,7 @@ const safePricingRule = computed(() => ({
 }));
 
 const form = useForm({
+    _method: '',
     name: '',
     billing_type: 'internal',
     admin_id: '',
@@ -211,6 +213,7 @@ const hasOnlyMoneyPrizes = computed(() => {
 watch(
     () => form.max_rounds_allowed,
     (newCount) => {
+        if (isHydratingRoom.value) return;
         if (newCount === '' || newCount === null || newCount === undefined) return;
         syncRoundPrizesWithRoundsCount(newCount);
     }
@@ -219,6 +222,7 @@ watch(
 watch(
     () => form.round_prizes,
     () => {
+        if (isHydratingRoom.value) return;
         const moneySum = totalMoneyFromRounds.value;
         form.prize_amount = moneySum;
 
@@ -231,6 +235,7 @@ watch(
 watch(
     () => form.billing_type,
     (newType) => {
+        if (isHydratingRoom.value) return;
         if (newType === 'courtesy') {
             form.card_price = 0;
             form.enable_collection_control = true;
@@ -273,45 +278,90 @@ const toBogotaDatetimeLocal = (dateStr) => {
 
 const hydrateFromRoom = (room) => {
     if (!room) return;
-    createdRoom.value = room;
-    selectedRoomForFlyer.value = room;
-    if (room.name && !form.name) form.name = room.name;
-    if (room.scheduled_at !== undefined && room.scheduled_at !== null) {
-        form.scheduled_at = toBogotaDatetimeLocal(room.scheduled_at);
+    isHydratingRoom.value = true;
+
+    try {
+        createdRoom.value = room;
+        selectedRoomForFlyer.value = room;
+
+        if (room.name) form.name = room.name;
+        if (room.billing_type) form.billing_type = room.billing_type;
+        if (room.admin_id) form.admin_id = room.admin_id;
+        if (room.enable_collection_control !== undefined) {
+            form.enable_collection_control = Boolean(room.enable_collection_control);
+        }
+        if (room.purchased_rooms) form.purchased_rooms = Number(room.purchased_rooms);
+        if (room.max_cards_allowed) form.max_cards_allowed = Number(room.max_cards_allowed);
+        if (room.ball_type) form.ball_type = String(room.ball_type);
+        if (room.draw_mode) form.draw_mode = room.draw_mode;
+        if (room.auto_draw_seconds !== undefined && room.auto_draw_seconds !== null) {
+            form.auto_draw_seconds = Number(room.auto_draw_seconds);
+        }
+        if (room.announcer_voice) form.announcer_voice = room.announcer_voice;
+        if (Array.isArray(room.winning_patterns) && room.winning_patterns.length > 0) {
+            form.winning_patterns = [...room.winning_patterns];
+        }
+
+        if (room.scheduled_at !== undefined && room.scheduled_at !== null) {
+            form.scheduled_at = toBogotaDatetimeLocal(room.scheduled_at);
+        }
+
+        const roundsCount = Number(
+            room.max_rounds_allowed ||
+            (Array.isArray(room.round_prizes) && room.round_prizes.length) ||
+            form.max_rounds_allowed ||
+            1
+        );
+        form.max_rounds_allowed = roundsCount;
+
+        if (Array.isArray(room.round_prizes) && room.round_prizes.length > 0) {
+            form.round_prizes = room.round_prizes.map((rp, idx) => ({
+                round: idx + 1,
+                type: rp.type === 'money' ? 'money' : 'item',
+                amount: Number(rp.amount || 0),
+                item_text: String(rp.item_text || ''),
+            }));
+        } else {
+            syncRoundPrizesWithRoundsCount(roundsCount);
+        }
+
+        if (room.prize_description) {
+            form.prize_description = room.prize_description;
+        }
+        if (room.prize_amount !== undefined && room.prize_amount !== null) {
+            form.prize_amount = Number(room.prize_amount);
+        }
+        if (room.card_price !== undefined && room.card_price !== null) {
+            form.card_price = Number(room.card_price);
+        }
+        if (room.promo_pack_text) form.promo_pack_text = room.promo_pack_text;
+        if (room.flyer_headline) form.flyer_headline = room.flyer_headline;
+        if (room.flyer_whatsapp_copy) form.flyer_whatsapp_copy = room.flyer_whatsapp_copy;
+        form.flyer_theme = room.flyer_theme || 'gold_red';
+
+        const defaults = defaultFlyerConfig();
+        form.flyer_config = {
+            ...defaults,
+            ...(room.flyer_config || {}),
+            bg_mode: room.flyer_bg_path
+                ? 'image'
+                : (room.flyer_config?.bg_mode || defaults.bg_mode),
+            custom_note: {
+                ...defaults.custom_note,
+                ...(room.flyer_config?.custom_note || {}),
+            },
+        };
+
+        if (room.flyer_bg_path) {
+            bgImagePreviewUrl.value = `/storage/${room.flyer_bg_path}`;
+        }
+
+        activeConfigTab.value = 'flyer';
+    } finally {
+        setTimeout(() => {
+            isHydratingRoom.value = false;
+        }, 0);
     }
-    if (room.max_rounds_allowed) {
-        form.max_rounds_allowed = Number(room.max_rounds_allowed);
-    }
-    if (Array.isArray(room.round_prizes) && room.round_prizes.length > 0) {
-        form.round_prizes = room.round_prizes.map((rp, idx) => ({
-            round: idx + 1,
-            type: rp.type === 'money' ? 'money' : 'item',
-            amount: Number(rp.amount || 0),
-            item_text: String(rp.item_text || ''),
-        }));
-    } else {
-        syncRoundPrizesWithRoundsCount(form.max_rounds_allowed);
-    }
-    if (room.prize_description && !form.prize_description) {
-        form.prize_description = room.prize_description;
-    }
-    if (room.card_price !== undefined && room.card_price !== null) {
-        form.card_price = Number(room.card_price);
-    }
-    if (room.promo_pack_text) form.promo_pack_text = room.promo_pack_text;
-    if (room.flyer_headline) form.flyer_headline = room.flyer_headline;
-    if (room.flyer_whatsapp_copy) form.flyer_whatsapp_copy = room.flyer_whatsapp_copy;
-    form.flyer_theme = room.flyer_theme || 'gold_red';
-    const defaults = defaultFlyerConfig();
-    form.flyer_config = {
-        ...defaults,
-        ...(room.flyer_config || {}),
-        custom_note: {
-            ...defaults.custom_note,
-            ...(room.flyer_config?.custom_note || {}),
-        },
-    };
-    activeConfigTab.value = 'flyer';
 };
 
 watch(
@@ -357,6 +407,7 @@ const billingSummaryLabel = computed(() => {
 
 const submitButtonLabel = computed(() => {
     if (form.processing) return 'Guardando Sala...';
+    if (activeRoom.value?.id) return 'Guardar Cambios de Sala';
     if (form.billing_type === 'courtesy') return 'Crear Sala Cortesía';
     if (form.billing_type === 'internal') return 'Crear Sala Ilimitada';
     return `Crear Orden (${formatCOP(calculatedOrderTotal.value)})`;
@@ -758,7 +809,21 @@ const submitRoom = () => {
         return;
     }
 
-    form.post(route('superadmin.bingo-rooms.store'), {
+    const existingId = activeRoom.value?.id;
+    let targetUrl = route('superadmin.bingo-rooms.store');
+    if (existingId) {
+        try {
+            targetUrl = route('superadmin.bingo-rooms.update', existingId);
+            form._method = 'PUT';
+        } catch {
+            targetUrl = route('superadmin.bingo-rooms.store');
+            form._method = '';
+        }
+    } else {
+        form._method = '';
+    }
+
+    form.post(targetUrl, {
         preserveScroll: true,
         forceFormData: true,
         onSuccess: (visitPage) => {
@@ -771,6 +836,14 @@ const submitRoom = () => {
             if (room && room.code) {
                 hydrateFromRoom(room);
             }
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'success',
+                title: existingId ? 'Sala y flyer guardados' : 'Sala creada correctamente',
+                showConfirmButton: false,
+                timer: 2200,
+            });
         },
         onError: (errors) => {
             const errorKeys = Object.keys(errors || {});
@@ -833,7 +906,9 @@ const submitRoom = () => {
                     <div
                         class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3.5 border-b border-white/25 shrink-0">
                         <div>
-                            <h3 class="text-base font-bold text-white">Configurar Nueva Sala & Flyer</h3>
+                            <h3 class="text-base font-bold text-white">
+                                {{ activeRoom?.id ? 'Editar Sala & Flyer' : 'Configurar Nueva Sala & Flyer' }}
+                            </h3>
                             <p class="text-[11px] text-slate-400">
                                 {{ billingSummaryLabel }} • {{ form.ball_type }} balotas • {{ form.round_prizes.length
                                 }}
@@ -1012,7 +1087,7 @@ const submitRoom = () => {
                                             class="mt-1 block w-full rounded-xl border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.3)] bg-[#0E1525] text-white text-sm" />
                                         <span class="text-[10px] text-slate-400">{{
                                             formatCOP(safePricingRule.price_per_round)
-                                        }} / ronda</span>
+                                            }} / ronda</span>
                                     </div>
 
                                     <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-200">
@@ -1025,7 +1100,7 @@ const submitRoom = () => {
                                         <span class="text-[11px] text-slate-400 mr-2">Total Orden:</span>
                                         <span class="text-base font-black text-blue-300">{{
                                             formatCOP(calculatedOrderTotal)
-                                        }}</span>
+                                            }}</span>
                                     </div>
                                 </div>
                             </div>
@@ -1063,7 +1138,8 @@ const submitRoom = () => {
                                     class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-white/25 text-[11px] text-slate-300">
                                     <span>
                                         El Admin asignado llevará el seguimiento y hará de crupier con la dinámica
-                                        estándar. Los jugadores entran vía QR y pasan directo a sala de espera.
+                                        estándar. Los jugadores entran vía QR y pasan a sala de espera tras registrar
+                                        nombre y celular.
                                     </span>
                                     <span class="font-bold text-amber-300 shrink-0">Cobro: $0 COP</span>
                                 </div>
@@ -1094,7 +1170,6 @@ const submitRoom = () => {
                                 </div>
                             </div>
 
-                            <!-- Lista dinámica y editable de rondas -->
                             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                                 <div v-for="(rp, idx) in form.round_prizes" :key="`round-prize-${idx}`"
                                     class="p-3 rounded-xl bg-[#0E1525] border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.25)] space-y-2">
@@ -1174,7 +1249,7 @@ const submitRoom = () => {
                                         :disabled="isGeneratingAi || !canGenerateWhatsappAi"
                                         class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed border border-white/70 transition">
                                         <span>{{ isGeneratingAi ? 'Redactando...' : '✨ Generar WhatsApp con IA'
-                                        }}</span>
+                                            }}</span>
                                     </button>
                                 </div>
                                 <textarea v-model="form.flyer_whatsapp_copy" rows="2"
@@ -1265,7 +1340,7 @@ const submitRoom = () => {
                                     <p class="text-[11px] text-slate-400">
                                         <template v-if="canGenerateWhatsappAi">
                                             Sala activa <strong class="font-mono text-emerald-300">{{ activeRoom.code
-                                            }}</strong> — {{ form.round_prizes.length }} ronda(s) configuradas
+                                                }}</strong> — {{ form.round_prizes.length }} ronda(s) configuradas
                                         </template>
                                         <template v-else>
                                             Crea la sala primero para habilitar la generación de mensaje WhatsApp con IA
@@ -1330,7 +1405,6 @@ const submitRoom = () => {
                                             {{ previewData.headline }}
                                         </h4>
 
-                                        <!-- Premios dinámicos según cantidad de rondas -->
                                         <div
                                             class="my-2.5 py-2 px-3 rounded-xl bg-black/45 backdrop-blur-xs border border-white/15 text-left">
                                             <p

@@ -504,6 +504,7 @@ const handleFirstUserGesture = () => {
 // 4. MODAL DE CORTESÍA (NOMBRE + CELULAR -> SALA DE ESPERA) Y CONSULTA POR CELULAR
 const showCourtesyModal = ref(false);
 const phoneInput = ref(props.searchedPhone || '');
+const registeredCourtesyPhone = ref('');
 const activeTab = ref('lookup');
 
 const REF_STORAGE_KEY = `balotix_ref_${props.room.code}`;
@@ -542,12 +543,15 @@ const openCourtesyModal = () => {
 
 const closeCourtesyModal = () => {
     showCourtesyModal.value = false;
+    setTimeout(() => {
+        phoneInputRef.value?.focus();
+    }, 80);
 };
 
 watch(
-    () => [isCourtesyRoom.value, props.playerSummary],
-    ([courtesy, summary]) => {
-        if (courtesy && !summary) {
+    () => [isCourtesyRoom.value, props.playerSummary, props.searchedPhone],
+    ([courtesy, summary, searched]) => {
+        if (courtesy && !summary && !searched) {
             showCourtesyModal.value = true;
         } else if (summary && !summary.not_found) {
             showCourtesyModal.value = false;
@@ -692,19 +696,26 @@ const submitReservation = () => {
         preserveScroll: true,
         onSuccess: () => {
             showCourtesyModal.value = false;
-            phoneInput.value = cleanPhone;
+            registeredCourtesyPhone.value = cleanPhone;
+            phoneInput.value = '';
+            activeTab.value = 'lookup';
 
             if (isCourtesyRoom.value) {
-                router.visit(
-                    route('bingo.live-play', {
-                        code: props.room.code,
-                        phone: cleanPhone,
-                    })
+                router.get(
+                    route('bingo.public-entry', props.room.code),
+                    { waiting: 1 },
+                    {
+                        preserveScroll: true,
+                        onSuccess: () => {
+                            setTimeout(() => {
+                                phoneInputRef.value?.focus();
+                            }, 120);
+                        },
+                    }
                 );
                 return;
             }
 
-            activeTab.value = 'lookup';
             Swal.fire(
                 '¡Cartones Apartados!',
                 'Tu solicitud quedó registrada en la caja del organizador. En cuanto validen tu transferencia/Nequi se liberarán tus cartones aquí.',
@@ -984,7 +995,7 @@ const tickerItems = computed(() => {
                     <div class="flex items-center justify-between gap-2">
                         <div class="min-w-0">
                             <h3 class="text-sm font-bold text-white leading-tight">
-                                {{ isCourtesyRoom ? 'Acceso por Cortesía y Sala de Espera' : 'Mis Cartones y Estado de Pago' }}
+                                {{ isCourtesyRoom ? 'Sala de Espera · Acceso por Cortesía' : 'Mis Cartones y Estado de  Pago' }}
                             </h3>
                             <p v-if="!isCourtesyRoom" class="text-[11px] text-slate-400 truncate">
                                 1 cartón: <strong class="text-slate-200">{{ formatCOP(pricingTiers[1]) }}</strong> ·
@@ -992,7 +1003,7 @@ const tickerItems = computed(() => {
                                 <strong class="text-amber-400">{{ formatCOP(pricingTiers[4]) }}</strong>
                             </p>
                             <p v-else class="text-[11px] text-emerald-300/90 truncate">
-                                Registra tu nombre y celular para ir a la sala de espera, o ingresa tu teléfono para
+                                Ya estás en la sala de espera: ingresa el número de celular recién registrado para
                                 continuar.
                             </p>
                         </div>
@@ -1010,11 +1021,24 @@ const tickerItems = computed(() => {
                         </div>
                     </div>
 
+                    <!-- AVISO DE SALA DE ESPERA TRAS REGISTRO DE CORTESÍA -->
+                    <div v-if="isCourtesyRoom && registeredCourtesyPhone && !localPlayerSummary"
+                        class="rounded-xl border border-amber-400/50 bg-amber-500/10 p-3 text-xs text-amber-200 space-y-1">
+                        <p class="font-black text-amber-300">
+                            ⏳ Estás en la Sala de Espera
+                        </p>
+                        <p>
+                            Tu registro quedó listo. Ahora ingresa el número de celular recién ingresado (
+                            <strong class="font-mono text-white">{{ registeredCourtesyPhone }}</strong>
+                            ) aquí abajo para entrar a la sala en vivo.
+                        </p>
+                    </div>
+
                     <!-- PESTAÑA A: CONSULTAR POR CELULAR / CONTINUAR -->
                     <div v-if="activeTab === 'lookup' || isCourtesyRoom" class="space-y-3">
                         <form @submit.prevent="searchPlayer" class="space-y-2">
                             <input ref="phoneInputRef" v-model="phoneInput" type="tel" required
-                                :placeholder="isCourtesyRoom ? 'Ingresa tu número de celular (Ej: 3105551234)' : 'Tu número de celular / WhatsApp (Ej: 3105551234)'"
+                                :placeholder="isCourtesyRoom ? 'Ingresa el número de celular recién registrado (Ej: 3105551234)' : 'Tu número de celular / WhatsApp (Ej: 3105551234)'"
                                 class="block w-full rounded-xl border-slate-700 bg-[#0E1525] text-white text-sm py-2" />
                             <div class="flex gap-2">
                                 <button type="submit"
@@ -1058,7 +1082,7 @@ const tickerItems = computed(() => {
                                             cartón(es)</p>
                                         <p v-if="!isCourtesyRoom" class="text-[11px] text-slate-400">Valor total: {{
                                             formatCOP(localPlayerSummary.total_amount)
-                                            }}</p>
+                                        }}</p>
                                         <p v-else class="text-[11px] text-emerald-400 font-semibold">
                                             Cortesía sin cobro
                                         </p>
@@ -1314,11 +1338,11 @@ const tickerItems = computed(() => {
                     <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
                         <button type="button" @click="closeCourtesyModal"
                             class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold">
-                            Ya estoy registrado
+                            Ir a sala de espera
                         </button>
                         <button type="submit" :disabled="reserveForm.processing"
                             class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black text-xs transition">
-                            {{ reserveForm.processing ? 'Entrando...' : 'Entrar a la sala de espera →' }}
+                            {{ reserveForm.processing ? 'Registrando...' : 'Continuar a sala de espera →' }}
                         </button>
                     </div>
                 </form>
