@@ -63,6 +63,43 @@ const makeEmptyRoundPrize = (roundIndex = 1) => ({
     item_text: '',
 });
 
+const parseRoundsFromRoom = (room, roundsCount) => {
+    let raw = room?.round_prizes;
+    if (typeof raw === 'string') {
+        try {
+            raw = JSON.parse(raw);
+        } catch {
+            raw = [];
+        }
+    }
+
+    if (Array.isArray(raw) && raw.length > 0) {
+        return raw.map((rp, idx) => ({
+            round: idx + 1,
+            type: rp.type === 'money' ? 'money' : 'item',
+            amount: Number(rp.amount || 0),
+            item_text: String(rp.item_text || ''),
+        }));
+    }
+
+    const fallbackList = [];
+    const desc = String(room?.prize_description || '');
+    const parts = desc ? desc.split('|').map((s) => s.trim()) : [];
+
+    for (let r = 1; r <= roundsCount; r++) {
+        const matchPart = parts.find((p) => new RegExp(`^R?${r}\\s*:`, 'i').test(p));
+        const cleanVal = matchPart ? matchPart.replace(/^R?\d+\s*:\s*/i, '').trim() : '';
+        fallbackList.push({
+            round: r,
+            type: 'item',
+            amount: 0,
+            item_text: cleanVal && cleanVal.toLowerCase() !== 'por definir' ? cleanVal : '',
+        });
+    }
+
+    return fallbackList;
+};
+
 const page = usePage();
 const activeConfigTab = ref('general');
 const activeFlyerTab = ref('style');
@@ -306,24 +343,17 @@ const hydrateFromRoom = (room) => {
             form.scheduled_at = toBogotaDatetimeLocal(room.scheduled_at);
         }
 
-        const roundsCount = Number(
-            room.max_rounds_allowed ||
-            (Array.isArray(room.round_prizes) && room.round_prizes.length) ||
-            form.max_rounds_allowed ||
-            1
+        const parsedRounds = parseRoundsFromRoom(
+            room,
+            Number(
+                room.max_rounds_allowed ||
+                (Array.isArray(room.round_prizes) && room.round_prizes.length) ||
+                form.max_rounds_allowed ||
+                1
+            )
         );
-        form.max_rounds_allowed = roundsCount;
-
-        if (Array.isArray(room.round_prizes) && room.round_prizes.length > 0) {
-            form.round_prizes = room.round_prizes.map((rp, idx) => ({
-                round: idx + 1,
-                type: rp.type === 'money' ? 'money' : 'item',
-                amount: Number(rp.amount || 0),
-                item_text: String(rp.item_text || ''),
-            }));
-        } else {
-            syncRoundPrizesWithRoundsCount(roundsCount);
-        }
+        form.max_rounds_allowed = parsedRounds.length;
+        form.round_prizes = parsedRounds;
 
         if (room.prize_description) {
             form.prize_description = room.prize_description;
@@ -1036,7 +1066,6 @@ const submitRoom = () => {
                                 </div>
                             </div>
 
-                            <!-- BLOQUE COMERCIAL (PAGO) -->
                             <div v-if="form.billing_type === 'paid'"
                                 class="space-y-3 p-3.5 rounded-xl border-2 border-white/85 shadow-[0_0_20px_rgba(255,255,255,0.45)] bg-blue-950/20">
                                 <div class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
@@ -1105,7 +1134,6 @@ const submitRoom = () => {
                                 </div>
                             </div>
 
-                            <!-- BLOQUE CORTESÍA -->
                             <div v-else-if="form.billing_type === 'courtesy'"
                                 class="space-y-3 p-3.5 rounded-xl border-2 border-white/85 shadow-[0_0_20px_rgba(255,255,255,0.45)] bg-amber-950/20">
                                 <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
