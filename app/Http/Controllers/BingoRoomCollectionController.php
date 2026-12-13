@@ -8,6 +8,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use ZipArchive;
 
 class BingoRoomCollectionController extends Controller
 {
@@ -58,7 +59,6 @@ class BingoRoomCollectionController extends Controller
             $query->where('payment_method', $paymentMethod);
         }
 
-        // Prioriza primero los que tienen cobro pendiente si se filtra por cartera, o los más recientes
         $orders = $query->latest()
             ->paginate(20)
             ->withQueryString();
@@ -87,18 +87,19 @@ class BingoRoomCollectionController extends Controller
     {
         $this->authorizeRoomAccess($request, $bingoRoom);
 
+        $isCourtesyRoom = ($bingoRoom->billing_type ?? 'paid') === 'courtesy';
+
         $validated = $request->validate([
             'player_name' => ['required', 'string', 'max:120'],
             'player_phone' => ['required', 'string', 'max:30'],
             'cards_quantity' => ['required', 'integer', 'min:1', 'max:4'],
-            'amount' => ['required', 'numeric', 'min:0'],
+            'amount' => [$isCourtesyRoom ? 'nullable' : 'required', 'numeric', 'min:0'],
             'paid_amount' => ['nullable', 'numeric', 'min:0'],
-            'payment_status' => ['required', 'in:approved,partial,pending'],
-            'payment_method' => ['required', 'in:por_definir,nequi,daviplata,transferencia,efectivo,cortesia'],
+            'payment_status' => [$isCourtesyRoom ? 'nullable' : 'required', 'in:approved,partial,pending'],
+            'payment_method' => [$isCourtesyRoom ? 'nullable' : 'required', 'in:por_definir,nequi,daviplata,transferencia,efectivo,cortesia'],
             'transaction_reference' => ['nullable', 'string', 'max:150'],
         ]);
 
-        // Normalizar teléfono y validar cupo acumulado (máx. 4 cartones por teléfono en la sala)
         $cleanPhone = preg_replace('/\D+/', '', (string) $validated['player_phone']);
 
         if (strlen($cleanPhone) < 7) {
@@ -125,15 +126,38 @@ class BingoRoomCollectionController extends Controller
             ]);
         }
 
-        $amount = $validated['payment_method'] === 'cortesia' ? 0 : (float) $validated['amount'];
+        if ($bingoRoom->max_cards_allowed !== null) {
+            $roomUsedCards = (int) BingoCardOrder::where('bingo_room_id', $bingoRoom->id)
+                ->where('status', '!=', 'rejected')
+                ->sum('cards_quantity');
 
-        if ($validated['payment_status'] === 'pending') {
-            $validated['payment_method'] = 'por_definir';
+            if (($roomUsedCards + $requestedQty) > (int) $bingoRoom->max_cards_allowed) {
+                $availableRoom = max(0, (int) $bingoRoom->max_cards_allowed - $roomUsedCards);
+
+                return back()->withErrors([
+                    'cards_quantity' => "Cupo de sala insuficiente: quedan {$availableRoom} cartón(es) disponibles de {$bingoRoom->max_cards_allowed}.",
+                ]);
+            }
+        }
+
+        if ($isCourtesyRoom) {
+            $paymentMethod = 'cortesia';
+            $paymentStatus = 'approved';
+            $amount = 0;
             $paidAmount = 0;
         } else {
-            $paidAmount = $validated['payment_status'] === 'approved'
-                ? $amount
-                : min($amount, (float) ($validated['paid_amount'] ?? 0));
+            $paymentMethod = $validated['payment_method'];
+            $paymentStatus = $validated['payment_status'];
+            $amount = $paymentMethod === 'cortesia' ? 0 : (float) ($validated['amount'] ?? 0);
+
+            if ($paymentStatus === 'pending') {
+                $paymentMethod = 'por_definir';
+                $paidAmount = 0;
+            } else {
+                $paidAmount = $paymentStatus === 'approved'
+                    ? $amount
+                    : min($amount, (float) ($validated['paid_amount'] ?? 0));
+            }
         }
 
         BingoCardOrder::create([
@@ -143,11 +167,11 @@ class BingoRoomCollectionController extends Controller
             'cards_quantity' => $requestedQty,
             'amount' => $amount,
             'paid_amount' => $paidAmount,
-            'payment_method' => $validated['payment_method'],
+            'payment_method' => $paymentMethod,
             'transaction_reference' => $validated['transaction_reference'] ?? null,
-            'status' => $validated['payment_status'],
-            'verified_by' => $paidAmount > 0 ? $request->user()->id : null,
-            'verified_at' => $paidAmount > 0 ? now() : null,
+            'status' => $paymentStatus,
+            'verified_by' => ($paymentStatus === 'approved' || $paidAmount > 0) ? $request->user()->id : null,
+            'verified_at' => ($paymentStatus === 'approved' || $paidAmount > 0) ? now() : null,
         ]);
 
         return redirect()->back();
@@ -232,5 +256,491 @@ class BingoRoomCollectionController extends Controller
         ]);
 
         return redirect()->back();
+    }
+
+    private function normalizeHeaderKey(string $key): string
+    {
+        $ascii = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $key);
+        $clean = strtolower(trim((string) ($ascii !== false ? $ascii : $key)));
+
+        return preg_replace('/\s+/', ' ', $clean);
+    }
+
+    private function parseNumericAmount($value): ?float
+    {
+        if ($value === null) {
+            return null;
+        }
+        $str = trim((string) $value);
+        if ($str === '') {
+            return null;
+        }
+
+        $cleaned = preg_replace('/[^\d.,-]/', '', $str);
+        if ($cleaned === '' || $cleaned === '-') {
+            return null;
+        }
+
+        if (preg_match('/^\d{1,3}(\.\d{3})+$/', $cleaned)) {
+            $cleaned = str_replace('.', '', $cleaned);
+        } elseif (str_contains($cleaned, ',') && ! str_contains($cleaned, '.')) {
+            $cleaned = str_replace(',', '.', $cleaned);
+        } else {
+            $cleaned = str_replace(',', '', $cleaned);
+        }
+
+        return is_numeric($cleaned) ? (float) $cleaned : null;
+    }
+
+    private function mapPaymentMethodFromRaw(string $rawMethod, string $status, ?string $fallbackMethod = null, float $paidAmount = 0.0): string
+    {
+        if ($status === 'pending' && $paidAmount <= 0) {
+            return 'por_definir';
+        }
+
+        $ascii = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $rawMethod);
+        $m = strtolower(trim((string) ($ascii !== false ? $ascii : $rawMethod)));
+
+        if ($m === '' || str_contains($m, 'por definir') || str_contains($m, 'sin pago')) {
+            if ($fallbackMethod && $fallbackMethod !== 'por_definir') {
+                return $fallbackMethod;
+            }
+
+            return $paidAmount > 0 ? 'efectivo' : 'por_definir';
+        }
+        if (str_contains($m, 'nequi')) {
+            return 'nequi';
+        }
+        if (str_contains($m, 'daviplata')) {
+            return 'daviplata';
+        }
+        if (str_contains($m, 'transfer')) {
+            return 'transferencia';
+        }
+        if (str_contains($m, 'efectivo')) {
+            return 'efectivo';
+        }
+        if (str_contains($m, 'cortes')) {
+            return 'cortesia';
+        }
+
+        return ($fallbackMethod && $fallbackMethod !== 'por_definir')
+            ? $fallbackMethod
+            : ($paidAmount > 0 ? 'efectivo' : 'por_definir');
+    }
+
+    /**
+     * Extrae filas de la hoja de jugadores de un archivo .xlsx sin requerir paquetes externos.
+     */
+    private function parseXlsxRows(string $filePath): array
+    {
+        $zip = new ZipArchive();
+        if ($zip->open($filePath) !== true) {
+            return [];
+        }
+
+        $sharedStrings = [];
+        $sharedXml = $zip->getFromName('xl/sharedStrings.xml');
+        if ($sharedXml !== false) {
+            $sx = @simplexml_load_string($sharedXml);
+            if ($sx !== false) {
+                foreach ($sx->xpath('//*[local-name()="si"]') ?: [] as $si) {
+                    $textParts = [];
+                    foreach ($si->xpath('.//*[local-name()="t"]') ?: [] as $tNode) {
+                        $textParts[] = (string) $tNode;
+                    }
+                    $sharedStrings[] = implode('', $textParts);
+                }
+            }
+        }
+
+        $sheetTargets = [];
+        $wbXml = $zip->getFromName('xl/workbook.xml');
+        $relsXml = $zip->getFromName('xl/_rels/workbook.xml.rels');
+
+        $ridToTarget = [];
+        if ($relsXml !== false) {
+            $rels = @simplexml_load_string($relsXml);
+            if ($rels !== false) {
+                foreach ($rels->xpath('//*[local-name()="Relationship"]') ?: [] as $rel) {
+                    $id = (string) ($rel['Id'] ?? '');
+                    $target = ltrim((string) ($rel['Target'] ?? ''), '/');
+                    if (! str_starts_with($target, 'xl/')) {
+                        $target = 'xl/' . $target;
+                    }
+                    if ($id !== '' && $target !== '') {
+                        $ridToTarget[$id] = $target;
+                    }
+                }
+            }
+        }
+
+        if ($wbXml !== false) {
+            $wb = @simplexml_load_string($wbXml);
+            if ($wb !== false) {
+                foreach ($wb->xpath('//*[local-name()="sheet"]') ?: [] as $sh) {
+                    $name = (string) ($sh['name'] ?? '');
+                    $rId = (string) ($sh->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'] ?? '');
+                    if ($rId !== '' && isset($ridToTarget[$rId])) {
+                        $sheetTargets[] = [
+                            'name' => $name,
+                            'path' => $ridToTarget[$rId],
+                        ];
+                    }
+                }
+            }
+        }
+
+        if (empty($sheetTargets)) {
+            $sheetTargets[] = [
+                'name' => 'sheet1',
+                'path' => 'xl/worksheets/sheet1.xml',
+            ];
+        }
+
+        usort($sheetTargets, function ($a, $b) {
+            $aScore = preg_match('/jugador|prueba|actualiz|datos|orden|recaudo/i', $a['name']) ? 0 : 1;
+            $bScore = preg_match('/jugador|prueba|actualiz|datos|orden|recaudo/i', $b['name']) ? 0 : 1;
+
+            return $aScore <=> $bScore;
+        });
+
+        $fallbackRows = [];
+
+        foreach ($sheetTargets as $sheetInfo) {
+            $sheetXml = $zip->getFromName($sheetInfo['path']);
+            if ($sheetXml === false) {
+                continue;
+            }
+
+            $sheet = @simplexml_load_string($sheetXml);
+            if ($sheet === false) {
+                continue;
+            }
+
+            $rows = [];
+            foreach ($sheet->xpath('//*[local-name()="row"]') ?: [] as $row) {
+                $rowValues = [];
+                foreach ($row->xpath('./*[local-name()="c"]') ?: [] as $cell) {
+                    $cellRef = (string) ($cell['r'] ?? '');
+                    $colLetters = preg_replace('/\d+/', '', $cellRef);
+                    $colIndex = 0;
+                    for ($i = 0; $i < strlen($colLetters); $i++) {
+                        $colIndex = $colIndex * 26 + (ord($colLetters[$i]) - 64);
+                    }
+                    $colIndex = max(0, $colIndex - 1);
+
+                    $type = (string) ($cell['t'] ?? '');
+                    $val = '';
+
+                    $vNodes = $cell->xpath('./*[local-name()="v"]');
+                    $vText = (! empty($vNodes)) ? (string) $vNodes[0] : '';
+
+                    if ($type === 's') {
+                        $idx = is_numeric($vText) ? (int) $vText : -1;
+                        $val = ($idx >= 0 && isset($sharedStrings[$idx])) ? $sharedStrings[$idx] : '';
+                    } elseif ($type === 'inlineStr') {
+                        $parts = [];
+                        foreach ($cell->xpath('./*[local-name()="is"]//*[local-name()="t"]') ?: [] as $tNode) {
+                            $parts[] = (string) $tNode;
+                        }
+                        $val = implode('', $parts);
+                    } elseif ($type === 'str') {
+                        $val = $vText;
+                    } else {
+                        if ($vText !== '') {
+                            $val = $vText;
+                        } else {
+                            $parts = [];
+                            foreach ($cell->xpath('./*[local-name()="is"]//*[local-name()="t"]') ?: [] as $tNode) {
+                                $parts[] = (string) $tNode;
+                            }
+                            $val = implode('', $parts);
+                        }
+                    }
+
+                    $rowValues[$colIndex] = $val;
+                }
+
+                if (! empty($rowValues)) {
+                    $maxCol = max(array_keys($rowValues));
+                    $normalized = [];
+                    for ($c = 0; $c <= $maxCol; $c++) {
+                        $normalized[] = $rowValues[$c] ?? '';
+                    }
+                    $rows[] = $normalized;
+                }
+            }
+
+            if (! empty($rows)) {
+                if (empty($fallbackRows)) {
+                    $fallbackRows = $rows;
+                }
+
+                foreach ($rows as $r) {
+                    $joined = strtolower(implode(' ', $r));
+                    if (str_contains($joined, 'nombre') && (str_contains($joined, 'telefono') || str_contains($joined, 'celular') || str_contains($joined, 'carton'))) {
+                        $zip->close();
+
+                        return $rows;
+                    }
+                }
+            }
+        }
+
+        $zip->close();
+
+        return $fallbackRows;
+    }
+
+    /**
+     * Importación masiva (UPSERT): actualiza registros existentes por teléfono en la sala y crea los nuevos.
+     */
+    public function importOrders(Request $request, BingoRoom $bingoRoom)
+    {
+        $this->authorizeRoomAccess($request, $bingoRoom);
+
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,csv,txt', 'max:5120'],
+            'default_status' => ['nullable', 'in:approved,pending'],
+        ]);
+
+        $file = $request->file('file');
+        $extension = strtolower((string) $file->getClientOriginalExtension());
+        $defaultStatus = $request->input('default_status', 'approved');
+        $isCourtesyRoom = ($bingoRoom->billing_type ?? 'paid') === 'courtesy';
+
+        $rows = [];
+        if ($extension === 'xlsx') {
+            $rows = $this->parseXlsxRows($file->getRealPath());
+        } else {
+            $lines = file($file->getRealPath(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+            foreach ($lines as $rawLine) {
+                $delimiter = str_contains($rawLine, ';') ? ';' : (str_contains($rawLine, "\t") ? "\t" : ',');
+                $rows[] = str_getcsv($rawLine, $delimiter);
+            }
+        }
+
+        if (empty($rows)) {
+            return back()->withErrors(['file' => 'El archivo está vacío o no tiene filas legibles.']);
+        }
+
+        $headerRowIndex = null;
+        $colMap = [
+            'name' => 0,
+            'phone' => 1,
+            'qty' => 2,
+            'amount' => null,
+            'paid' => null,
+            'status' => null,
+            'method' => 3,
+            'reference' => 4,
+        ];
+
+        foreach ($rows as $rIdx => $cols) {
+            $normalizedCells = [];
+            foreach ($cols as $cIdx => $val) {
+                $normalizedCells[$cIdx] = $this->normalizeHeaderKey((string) $val);
+            }
+
+            if (in_array('nombre', $normalizedCells, true) || in_array('name', $normalizedCells, true) || in_array('jugador', $normalizedCells, true)) {
+                $headerRowIndex = $rIdx;
+                $colMap['amount'] = null;
+                $colMap['paid'] = null;
+                $colMap['status'] = null;
+                $colMap['method'] = null;
+                $colMap['reference'] = null;
+
+                foreach ($normalizedCells as $cIdx => $hKey) {
+                    if (in_array($hKey, ['nombre', 'name', 'jugador'], true)) {
+                        $colMap['name'] = $cIdx;
+                    } elseif (in_array($hKey, ['telefono', 'celular', 'whatsapp', 'phone'], true)) {
+                        $colMap['phone'] = $cIdx;
+                    } elseif (str_contains($hKey, 'carton') || in_array($hKey, ['cantidad', 'qty', 'cards'], true)) {
+                        $colMap['qty'] = $cIdx;
+                    } elseif (str_contains($hKey, 'valor orden') || in_array($hKey, ['monto', 'total', 'valor', 'amount'], true)) {
+                        $colMap['amount'] = $cIdx;
+                    } elseif (str_contains($hKey, 'pagado') || str_contains($hKey, 'abonado') || in_array($hKey, ['abono', 'paid_amount'], true)) {
+                        $colMap['paid'] = $cIdx;
+                    } elseif (str_contains($hKey, 'estatus') || str_contains($hKey, 'estado') || in_array($hKey, ['status'], true)) {
+                        $colMap['status'] = $cIdx;
+                    } elseif (str_contains($hKey, 'medio') || str_contains($hKey, 'metodo') || in_array($hKey, ['payment_method'], true)) {
+                        $colMap['method'] = $cIdx;
+                    } elseif (str_contains($hKey, 'referencia') || str_contains($hKey, 'comprobante') || in_array($hKey, ['ref', 'reference'], true)) {
+                        $colMap['reference'] = $cIdx;
+                    }
+                }
+                break;
+            }
+        }
+
+        $created = 0;
+        $updated = 0;
+        $errors = [];
+
+        foreach ($rows as $index => $cols) {
+            if ($headerRowIndex !== null && $index <= $headerRowIndex) {
+                continue;
+            }
+
+            if ($headerRowIndex === null && $index === 0 && isset($cols[0]) && preg_match('/^(nombre|name|jugador)/i', trim((string) $cols[0]))) {
+                continue;
+            }
+
+            $name = trim((string) ($cols[$colMap['name']] ?? ''));
+            $phone = preg_replace('/\D+/', '', (string) ($cols[$colMap['phone']] ?? ''));
+            $qtyRaw = trim((string) ($cols[$colMap['qty']] ?? ''));
+            $qty = $qtyRaw === '' ? 1 : (int) $qtyRaw;
+
+            if ($name === '' && $phone === '') {
+                continue;
+            }
+            if ($phone === '' && preg_match('/\b(total|totales|jugadores)\b/i', $name)) {
+                continue;
+            }
+
+            if ($name === '' || strlen($phone) < 7 || $qty < 1 || $qty > 4) {
+                $errors[] = 'Fila ' . ($index + 1) . ': datos inválidos (nombre, celular o cantidad 1..4).';
+                continue;
+            }
+
+            $existingOrder = BingoCardOrder::where('bingo_room_id', $bingoRoom->id)
+                ->where('player_phone', $phone)
+                ->whereIn('status', ['approved', 'partial', 'pending'])
+                ->latest('id')
+                ->first();
+
+            $otherOrdersCards = (int) BingoCardOrder::where('bingo_room_id', $bingoRoom->id)
+                ->where('player_phone', $phone)
+                ->whereIn('status', ['approved', 'partial', 'pending'])
+                ->when($existingOrder, fn($q) => $q->where('id', '!=', $existingOrder->id))
+                ->sum('cards_quantity');
+
+            if (($otherOrdersCards + $qty) > 4) {
+                $errors[] = 'Fila ' . ($index + 1) . " ({$phone}): supera el máximo de 4 cartones por jugador.";
+                continue;
+            }
+
+            if ($bingoRoom->max_cards_allowed !== null) {
+                $roomUsedCards = (int) BingoCardOrder::where('bingo_room_id', $bingoRoom->id)
+                    ->where('status', '!=', 'rejected')
+                    ->when($existingOrder, fn($q) => $q->where('id', '!=', $existingOrder->id))
+                    ->sum('cards_quantity');
+
+                if (($roomUsedCards + $qty) > (int) $bingoRoom->max_cards_allowed) {
+                    $availableRoom = max(0, (int) $bingoRoom->max_cards_allowed - $roomUsedCards);
+                    $errors[] = 'Fila ' . ($index + 1) . " ({$phone}): supera el cupo de cartones de la sala ({$bingoRoom->max_cards_allowed}, disponibles: {$availableRoom}).";
+                    continue;
+                }
+            }
+
+            $rowAmount = $colMap['amount'] !== null ? $this->parseNumericAmount($cols[$colMap['amount']] ?? null) : null;
+            $rowPaid = $colMap['paid'] !== null ? $this->parseNumericAmount($cols[$colMap['paid']] ?? null) : null;
+            $rawStatus = $colMap['status'] !== null ? trim((string) ($cols[$colMap['status']] ?? '')) : '';
+            $rawMethod = $colMap['method'] !== null ? trim((string) ($cols[$colMap['method']] ?? '')) : '';
+            $reference = $colMap['reference'] !== null ? trim((string) ($cols[$colMap['reference']] ?? '')) : '';
+
+            if ($isCourtesyRoom) {
+                $paymentMethod = 'cortesia';
+                $status = 'approved';
+                $amount = 0.0;
+                $paidAmount = 0.0;
+            } else {
+                $asciiStatus = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $rawStatus);
+                $stNorm = strtolower(trim((string) ($asciiStatus !== false ? $asciiStatus : $rawStatus)));
+
+                $calculatedAmount = $qty * (float) ($bingoRoom->card_price ?: 0);
+                $amount = ($rowAmount !== null && $rowAmount > 0) ? $rowAmount : $calculatedAmount;
+
+                if ($rowPaid !== null) {
+                    $paidAmount = max(0.0, $rowPaid);
+                } elseif (str_contains($stNorm, 'pendiente') || str_contains($stNorm, 'sin pago')) {
+                    $paidAmount = 0.0;
+                } elseif (str_contains($stNorm, '100') || str_contains($stNorm, 'pagado') || str_contains($stNorm, 'aprobado')) {
+                    $paidAmount = $amount;
+                } elseif ($existingOrder) {
+                    $paidAmount = max(0.0, (float) $existingOrder->paid_amount);
+                } else {
+                    $paidAmount = $defaultStatus === 'approved' ? $amount : 0.0;
+                }
+
+                if (str_contains($stNorm, 'pendiente') || str_contains($stNorm, 'sin pago')) {
+                    if ($paidAmount <= 0) {
+                        $status = 'pending';
+                        $paidAmount = 0.0;
+                    } elseif ($amount > 0 && $paidAmount >= $amount) {
+                        $paidAmount = $amount;
+                        $status = 'approved';
+                    } else {
+                        $status = 'partial';
+                    }
+                } elseif (str_contains($stNorm, 'parcial') || str_contains($stNorm, 'abono')) {
+                    if ($paidAmount <= 0) {
+                        $status = 'pending';
+                        $paidAmount = 0.0;
+                    } elseif ($amount > 0 && $paidAmount >= $amount) {
+                        $paidAmount = $amount;
+                        $status = 'approved';
+                    } else {
+                        $status = 'partial';
+                    }
+                } elseif (str_contains($stNorm, '100') || str_contains($stNorm, 'pagado') || str_contains($stNorm, 'aprobado')) {
+                    if ($amount > 0 && $paidAmount < $amount) {
+                        $status = $paidAmount > 0 ? 'partial' : 'pending';
+                    } else {
+                        $paidAmount = $amount;
+                        $status = 'approved';
+                    }
+                } else {
+                    if ($amount > 0 && $paidAmount >= $amount) {
+                        $paidAmount = $amount;
+                        $status = 'approved';
+                    } elseif ($paidAmount > 0) {
+                        $status = 'partial';
+                    } else {
+                        $status = $defaultStatus;
+                    }
+                }
+
+                $fallbackMethod = $existingOrder?->payment_method;
+                $paymentMethod = $this->mapPaymentMethodFromRaw($rawMethod, $status, $fallbackMethod, $paidAmount);
+
+                if ($paymentMethod === 'cortesia') {
+                    $amount = 0.0;
+                    $paidAmount = 0.0;
+                    $status = 'approved';
+                }
+            }
+
+            $payload = [
+                'player_name' => $name,
+                'player_phone' => $phone,
+                'cards_quantity' => $qty,
+                'amount' => $amount,
+                'paid_amount' => $paidAmount,
+                'payment_method' => $paymentMethod,
+                'transaction_reference' => $reference !== '' ? $reference : ($existingOrder?->transaction_reference),
+                'status' => $status,
+                'verified_by' => ($status === 'approved' || $paidAmount > 0) ? $request->user()->id : null,
+                'verified_at' => ($status === 'approved' || $paidAmount > 0) ? now() : null,
+            ];
+
+            if ($existingOrder) {
+                $existingOrder->update($payload);
+                $updated++;
+            } else {
+                BingoCardOrder::create(array_merge($payload, [
+                    'bingo_room_id' => $bingoRoom->id,
+                ]));
+                $created++;
+            }
+        }
+
+        return back()->with('import_summary', [
+            'imported' => $created + $updated,
+            'created' => $created,
+            'updated' => $updated,
+            'errors' => $errors,
+        ]);
     }
 }

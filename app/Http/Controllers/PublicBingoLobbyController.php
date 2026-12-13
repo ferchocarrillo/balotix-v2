@@ -191,9 +191,11 @@ class PublicBingoLobbyController extends Controller
                 'id' => $room->id,
                 'code' => $room->code,
                 'name' => $room->name,
+                'billing_type' => $room->billing_type ?? 'paid',
                 'status' => $room->status,
                 'ball_type' => $room->ball_type,
                 'max_rounds_allowed' => $maxRounds,
+                'max_cards_allowed' => $room->max_cards_allowed,
                 'current_round' => (int) ($room->current_round ?? 1),
                 'winning_patterns' => $room->winning_patterns ?? [],
                 'drawn_balls' => $room->drawn_balls ?? [],
@@ -225,12 +227,13 @@ class PublicBingoLobbyController extends Controller
     public function reserveCards(Request $request, string $code)
     {
         $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
+        $isCourtesy = ($room->billing_type ?? 'paid') === 'courtesy';
 
         $validated = $request->validate([
             'player_name' => ['required', 'string', 'max:120'],
             'player_phone' => ['required', 'string', 'max:30'],
-            'cards_quantity' => ['required', 'integer', 'min:1', 'max:4'],
-            'payment_method' => ['required', 'in:por_definir,nequi,daviplata,transferencia,efectivo'],
+            'cards_quantity' => [$isCourtesy ? 'nullable' : 'required', 'integer', 'min:1', 'max:4'],
+            'payment_method' => [$isCourtesy ? 'nullable' : 'required', 'in:por_definir,nequi,daviplata,transferencia,efectivo,cortesia'],
             'transaction_reference' => ['nullable', 'string', 'max:150'],
             'seller_code' => ['nullable', 'string', 'max:60'],
         ]);
@@ -243,15 +246,29 @@ class PublicBingoLobbyController extends Controller
             ]);
         }
 
-        // Validar tope máximo de 4 cartones acumulados por teléfono en esta sala
+        $sellerCode = strtoupper(trim((string) ($validated['seller_code'] ?? '')));
+
+        // En salas de cortesía, si el jugador ya está registrado en la sala, entra directo con su número
         $existingOrders = $room->cardOrders()
             ->where('player_phone', $cleanPhone)
             ->whereIn('status', ['approved', 'partial', 'pending'])
             ->get();
 
+        if ($isCourtesy && $existingOrders->isNotEmpty()) {
+            $redirectParams = [
+                'code' => $room->code,
+                'phone' => $cleanPhone,
+            ];
+            if ($sellerCode !== '') {
+                $redirectParams['ref'] = $sellerCode;
+            }
+
+            return redirect()->route('bingo.public-entry', $redirectParams);
+        }
+
         $existingCards = (int) $existingOrders->sum('cards_quantity');
         $existingBilled = (float) $existingOrders->sum('amount');
-        $requestedQty = (int) $validated['cards_quantity'];
+        $requestedQty = (int) ($validated['cards_quantity'] ?? 1);
 
         if (($existingCards + $requestedQty) > 4) {
             $available = max(0, 4 - $existingCards);
@@ -264,12 +281,18 @@ class PublicBingoLobbyController extends Controller
             ]);
         }
 
-        // Si el jugador ya tenía cartones previos, cobra solo el diferencial hacia el nuevo paquete acumulado
-        $newCumulativeCards = $existingCards + $requestedQty;
-        $newCumulativePrice = $this->calculatePackagePrice($room, $newCumulativeCards);
-        $totalAmount = max(0, $newCumulativePrice - $existingBilled);
+        if ($room->max_cards_allowed !== null) {
+            $roomAssignedCards = (int) $room->cardOrders()
+                ->where('status', '!=', 'rejected')
+                ->sum('cards_quantity');
 
-        $sellerCode = strtoupper(trim((string) ($validated['seller_code'] ?? '')));
+            if (($roomAssignedCards + $requestedQty) > (int) $room->max_cards_allowed) {
+                return redirect()->back()->withErrors([
+                    'cards_quantity' => 'Se alcanzó el cupo máximo de cartones habilitados para esta sala.',
+                ]);
+            }
+        }
+
         $reference = trim((string) ($validated['transaction_reference'] ?? ''));
 
         if ($sellerCode !== '' && ! Schema::hasColumn('bingo_card_orders', 'seller_code')) {
@@ -277,17 +300,37 @@ class PublicBingoLobbyController extends Controller
             $reference = $reference !== '' ? "{$tag} {$reference}" : $tag;
         }
 
-        $orderData = [
-            'bingo_room_id' => $room->id,
-            'player_name' => $validated['player_name'],
-            'player_phone' => $cleanPhone,
-            'cards_quantity' => $requestedQty,
-            'amount' => $totalAmount,
-            'paid_amount' => 0,
-            'payment_method' => $validated['payment_method'],
-            'transaction_reference' => $reference !== '' ? $reference : null,
-            'status' => 'pending',
-        ];
+        if ($isCourtesy) {
+            $orderData = [
+                'bingo_room_id' => $room->id,
+                'player_name' => $validated['player_name'],
+                'player_phone' => $cleanPhone,
+                'cards_quantity' => $requestedQty,
+                'amount' => 0,
+                'paid_amount' => 0,
+                'payment_method' => 'cortesia',
+                'transaction_reference' => $reference !== '' ? $reference : null,
+                'status' => 'approved',
+                'verified_at' => now(),
+            ];
+        } else {
+            // Si el jugador ya tenía cartones previos, cobra solo el diferencial hacia el nuevo paquete acumulado
+            $newCumulativeCards = $existingCards + $requestedQty;
+            $newCumulativePrice = $this->calculatePackagePrice($room, $newCumulativeCards);
+            $totalAmount = max(0, $newCumulativePrice - $existingBilled);
+
+            $orderData = [
+                'bingo_room_id' => $room->id,
+                'player_name' => $validated['player_name'],
+                'player_phone' => $cleanPhone,
+                'cards_quantity' => $requestedQty,
+                'amount' => $totalAmount,
+                'paid_amount' => 0,
+                'payment_method' => $validated['payment_method'] ?? 'por_definir',
+                'transaction_reference' => $reference !== '' ? $reference : null,
+                'status' => 'pending',
+            ];
+        }
 
         if (Schema::hasColumn('bingo_card_orders', 'seller_code') && $sellerCode !== '') {
             $orderData['seller_code'] = $sellerCode;

@@ -17,7 +17,10 @@ class BingoRoomController extends Controller
 {
     public function index()
     {
-        $rooms = BingoRoom::with(['admin:id,name,email', 'creator:id,name'])
+        $rooms = BingoRoom::with([
+            'admin:id,name,email,wallet_balance,commercial_contact_whatsapp,commercial_approval_status',
+            'creator:id,name',
+        ])
             ->latest()
             ->paginate(12)
             ->withQueryString();
@@ -268,13 +271,34 @@ class BingoRoomController extends Controller
             'manual_payment_note' => ['required', 'string', 'max:255'],
         ]);
 
-        $bingoRoom->update([
-            'payment_status' => 'approved',
-            'status' => 'ready',
-            'amount_paid' => $validated['amount_paid'],
-            'manual_payment_note' => $validated['manual_payment_note'],
-            'paid_at' => now(),
-        ]);
+        $isWalletRecharge = str_starts_with((string) $bingoRoom->payment_reference, 'REC-')
+            || str_starts_with((string) $bingoRoom->name, 'Recarga Bolsa Comercial');
+
+        $wasAlreadyApproved = $bingoRoom->payment_status === 'approved';
+        $amountToCredit = (int) round((float) $validated['amount_paid']);
+
+        \Illuminate\Support\Facades\DB::transaction(function () use (
+            $bingoRoom,
+            $validated,
+            $isWalletRecharge,
+            $wasAlreadyApproved,
+            $amountToCredit
+        ) {
+            $bingoRoom->update([
+                'payment_status' => 'approved',
+                'status' => 'ready',
+                'amount_paid' => $validated['amount_paid'],
+                'manual_payment_note' => $validated['manual_payment_note'],
+                'paid_at' => now(),
+            ]);
+
+            if ($isWalletRecharge && ! $wasAlreadyApproved && $amountToCredit > 0) {
+                $ownerId = $bingoRoom->admin_id ?: $bingoRoom->created_by;
+                if ($ownerId) {
+                    User::whereKey($ownerId)->increment('wallet_balance', $amountToCredit);
+                }
+            }
+        });
 
         return redirect()->back();
     }

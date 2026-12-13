@@ -294,7 +294,8 @@ Route::middleware(['auth', 'verified'])->group(function () use (
     $obtenerTarifas,
     $obtenerCanalesRecaudo,
     $normalizarConfiguracionPaquete,
-    $calcularPrecioPaquete
+    $calcularPrecioPaquete,
+    $calcularConsumoBolsa
 ) {
     Route::get('/dashboard', function () use ($obtenerTarifas, $obtenerCanalesRecaudo) {
         $user = Auth::user();
@@ -684,6 +685,76 @@ Route::middleware(['auth', 'verified'])->group(function () use (
             'room_id' => $bingoRoom->id,
         ]);
     })->name('dashboard.orders.room.destroy');
+    Route::post('/dashboard/bolsa/crear-sala', function (\Illuminate\Http\Request $request) use ($obtenerTarifas, $calcularConsumoBolsa) {
+        $user = $request->user();
+
+        if (($user->commercial_approval_status ?? 'no_solicitado') !== 'aprobado_comercial') {
+            return response()->json([
+                'message' => 'Tu cuenta no tiene el aval comercial aprobado para crear salas por bolsa.',
+            ], 403);
+        }
+
+        $tarifas = $obtenerTarifas();
+        $maxCartones = (int) ($tarifas['bolsa']['max_cartones_escala'] ?? 5000);
+
+        $validated = $request->validate([
+            'nombre_sala' => ['nullable', 'string', 'max:150'],
+            'rondas' => ['required', 'integer', 'min:1', 'max:50'],
+            'cartones' => ['required', 'integer', 'min:1', "max:{$maxCartones}"],
+            'ball_type' => ['nullable', 'in:75,90'],
+            'scheduled_at' => ['nullable', 'date'],
+        ]);
+
+        $rondas = (int) $validated['rondas'];
+        $rondasExtra = max(0, $rondas - 1);
+        $cartones = (int) $validated['cartones'];
+        $costoTotal = $calcularConsumoBolsa($rondasExtra, $cartones, $tarifas);
+
+        $sala = \Illuminate\Support\Facades\DB::transaction(function () use ($user, $validated, $rondas, $cartones, $costoTotal) {
+            $lockedUser = \App\Models\User::whereKey($user->id)->lockForUpdate()->first();
+            $saldoActual = (int) ($lockedUser->wallet_balance ?? 0);
+
+            if ($saldoActual < $costoTotal) {
+                abort(response()->json([
+                    'message' => 'Saldo insuficiente en la bolsa comercial para cubrir esta sala.',
+                ], 422));
+            }
+
+            $lockedUser->decrement('wallet_balance', $costoTotal);
+
+            return \App\Models\BingoRoom::create([
+                'name' => $validated['nombre_sala'] ?: ('Sala Bolsa — ' . $lockedUser->name),
+                'created_by' => $lockedUser->id,
+                'admin_id' => $lockedUser->id,
+                'billing_type' => 'paid',
+                'enable_collection_control' => true,
+                'purchased_rooms' => 1,
+                'max_cards_allowed' => $cartones,
+                'max_rounds_allowed' => $rondas,
+                'calculated_price' => $costoTotal,
+                'amount_paid' => $costoTotal,
+                'payment_status' => 'approved',
+                'payment_reference' => 'BLS-' . now()->format('YmdHis') . '-' . strtoupper(\Illuminate\Support\Str::random(4)),
+                'paid_at' => now(),
+                'ball_type' => $validated['ball_type'] ?? '75',
+                'winning_patterns' => ['line'],
+                'draw_mode' => 'manual',
+                'auto_draw_seconds' => 5,
+                'announcer_voice' => 'female',
+                'current_round' => 1,
+                'status' => 'ready',
+                'scheduled_at' => ! empty($validated['scheduled_at']) ? \Carbon\Carbon::parse($validated['scheduled_at']) : null,
+            ]);
+        });
+
+        return response()->json([
+            'ok' => true,
+            'sala_id' => $sala->id,
+            'codigo' => $sala->code,
+            'costo' => $costoTotal,
+        ], 201);
+    })->name('dashboard.wallet.room.store');
+
 });
 
 Route::middleware('auth')->group(function () {
@@ -695,6 +766,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/pqr', [PqrController::class, 'index'])->name('pqr.index');
     Route::post('/pqr', [PqrController::class, 'store'])->name('pqr.store');
     Route::patch('/pqr/{pqr}', [PqrController::class, 'update'])->name('pqr.update');
+
+    Route::post('/bingo-rooms/{bingoRoom}/collection/import', [BingoRoomCollectionController::class, 'importOrders'])
+        ->name('bingo-rooms.collection.import');
 });
 
 /*

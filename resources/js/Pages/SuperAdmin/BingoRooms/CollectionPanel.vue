@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import { Head, Link, useForm, router } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import axios from 'axios';
 import Swal from 'sweetalert2';
 
 const PHONE_DIGITS_COUNT = 10;
@@ -29,6 +30,86 @@ const props = defineProps({
         default: false,
     },
 });
+
+const isCourtesyRoom = computed(() => (props.room?.billing_type || 'paid') === 'courtesy');
+const publicEntryUrl = computed(() => {
+    if (typeof window === 'undefined' || !props.room?.code) return '';
+    return `${window.location.origin}/sala/${props.room.code}`;
+});
+
+const copyRoomAccessLink = async () => {
+    if (!publicEntryUrl.value) return;
+    try {
+        await navigator.clipboard.writeText(publicEntryUrl.value);
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'success',
+            title: 'Enlace / QR de la sala copiado',
+            showConfirmButton: false,
+            timer: 1800,
+        });
+    } catch {
+        Swal.fire('Enlace de acceso', publicEntryUrl.value, 'info');
+    }
+};
+
+// Importación masiva por Excel / CSV
+const showImportModal = ref(false);
+const importFile = ref(null);
+const importDefaultMethod = ref(isCourtesyRoom.value ? 'cortesia' : 'efectivo');
+const importDefaultStatus = ref('approved');
+const importingFile = ref(false);
+const importSummary = ref(null);
+
+const onSelectImportFile = (event) => {
+    importFile.value = event?.target?.files?.[0] || null;
+    importSummary.value = null;
+};
+
+const submitImportFile = async () => {
+    if (!importFile.value || importingFile.value) {
+        if (!importFile.value) {
+            Swal.fire('Archivo requerido', 'Selecciona un archivo .xlsx, .xls o .csv.', 'warning');
+        }
+        return;
+    }
+
+    importingFile.value = true;
+    importSummary.value = null;
+
+    try {
+        const formData = new FormData();
+        formData.append('file', importFile.value);
+        formData.append('default_payment_method', importDefaultMethod.value);
+        formData.append('default_status', importDefaultStatus.value);
+
+        const { data } = await axios.post(
+            route('bingo-rooms.collection.import', props.room.id),
+            formData,
+            { headers: { 'Content-Type': 'multipart/form-data' } }
+        );
+
+        importSummary.value = data.summary || data;
+        importFile.value = null;
+
+        router.reload({
+            only: ['room', 'orders', 'counts'],
+            preserveScroll: true,
+        });
+
+        Swal.fire(
+            'Importación completada',
+            data.message || 'Los registros del archivo fueron procesados.',
+            'success'
+        );
+    } catch (err) {
+        const msg = err?.response?.data?.message || 'No se pudo importar el archivo.';
+        Swal.fire('Error al importar', msg, 'error');
+    } finally {
+        importingFile.value = false;
+    }
+};
 
 const searchQuery = ref(props.filters.search || '');
 const statusFilter = ref(props.filters.status || 'all');
@@ -89,10 +170,10 @@ const manualForm = useForm({
     player_name: '',
     player_phone: '',
     cards_quantity: 1,
-    amount: Number(props.room.card_price) || 0,
-    paid_amount: Number(props.room.card_price) || 0,
+    amount: isCourtesyRoom.value ? 0 : (Number(props.room.card_price) || 0),
+    paid_amount: isCourtesyRoom.value ? 0 : (Number(props.room.card_price) || 0),
     payment_status: 'approved',
-    payment_method: 'nequi',
+    payment_method: isCourtesyRoom.value ? 'cortesia' : 'nequi',
     transaction_reference: '',
 });
 
@@ -166,7 +247,7 @@ const handleStatusChange = () => {
         manualForm.payment_method = 'por_definir';
     } else {
         if (manualForm.payment_method === 'por_definir') {
-            manualForm.payment_method = 'nequi';
+            manualForm.payment_method = isCourtesyRoom.value ? 'cortesia' : 'nequi';
         }
         if (manualForm.payment_status === 'approved') {
             manualForm.paid_amount = manualForm.amount;
@@ -194,7 +275,7 @@ const submitManualOrder = () => {
             manualForm.reset('player_name', 'player_phone', 'transaction_reference');
             manualForm.cards_quantity = 1;
             manualForm.payment_status = 'approved';
-            manualForm.payment_method = 'nequi';
+            manualForm.payment_method = isCourtesyRoom.value ? 'cortesia' : 'nequi';
             updateCalculatedAmount();
             Swal.fire({
                 toast: true,
@@ -377,31 +458,65 @@ const riskBannerConfig = computed(() => {
                         </Link>
                         <span class="text-slate-600">/</span>
                         <span class="text-xs font-mono text-amber-400 font-bold">{{ room.code }}</span>
+                        <span v-if="isCourtesyRoom"
+                            class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/35">
+                            CORTESÍA
+                        </span>
                     </div>
                     <h2 class="font-bold text-xl text-white leading-tight mt-1">
                         Control de Recaudo: {{ room.name }}
                     </h2>
                 </div>
 
-                <div class="flex items-center gap-2 text-xs">
-                    <span class="px-3 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-                        Cartón: <strong class="text-white">{{ formatCOP(room.card_price) }}</strong>
-                    </span>
-                    <span class="px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                        Premio Meta: <strong>{{ formatCOP(stats.prize_target) }}</strong>
-                    </span>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <button type="button" @click="showImportModal = true"
+                        class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black transition shadow">
+                        📥 Importar Excel / CSV
+                    </button>
+
+                    <button type="button" @click="copyRoomAccessLink"
+                        class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30 font-bold transition">
+                        🔗 Enlace / QR Sala
+                    </button>
+
+                    <Link :href="`/bingo-rooms/${room.id}/croupier`"
+                        class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold transition">
+                        Abrir Cabina →
+                    </Link>
                 </div>
             </div>
         </template>
 
         <div class="py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <!-- ACCESO RÁPIDO PARA JUGADORES (AUTOREGISTRO QR / ENLACE) -->
+            <div
+                class="rounded-2xl border border-slate-800 bg-[#0B0F19]/90 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div class="space-y-0.5 min-w-0">
+                    <p class="font-bold text-white">
+                        {{ isCourtesyRoom
+                            ? '🎁 Autoregistro por QR / Enlace (Bingo de Cortesía): el jugador ingresa solo nombre y celular' : '🎟️ Enlace Público de Jugadores (Consulta de cartones y apartados)' }}
+                    </p>
+                    <p class="font-mono text-amber-300 truncate">{{ publicEntryUrl }}</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" @click="copyRoomAccessLink"
+                        class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold">
+                        Copiar enlace
+                    </button>
+                    <a :href="publicEntryUrl" target="_blank" rel="noopener"
+                        class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
+                        Abrir vista jugador ↗
+                    </a>
+                </div>
+            </div>
+
             <!-- BANNER DE ALERTA Y REPROGRAMACIÓN -->
             <div
                 :class="['rounded-2xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4', riskBannerConfig.border]">
                 <div class="space-y-1">
                     <div class="flex items-center gap-2">
-                        <span :class="['text-xs font-bold px-2.5 py-0.5 rounded-full', riskBannerConfig.badge]"> {{ stats.days_remaining > 0 ? `${stats.days_remaining} día(s) restantes` : 'Fecha próxima / vencida'
-                            }}
+                        <span :class="['text-xs font-bold px-2.5 py-0.5 rounded-full', riskBannerConfig.badge]"> {{
+                            stats.days_remaining > 0 ? `${stats.days_remaining} día(s) restantes` : 'Fecha próxima / vencida' }}
                         </span>
                         <h3 class="font-bold text-white text-base">{{ riskBannerConfig.title }}</h3>
                     </div>
@@ -467,9 +582,15 @@ const riskBannerConfig = computed(() => {
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <!-- Formulario Venta Directa / Abono / Pendiente (4 cols) -->
                 <div class="lg:col-span-4 rounded-2xl border border-slate-800 bg-[#0B0F19]/90 p-5 h-fit">
-                    <h3 class="text-sm font-bold text-white mb-1">+ Registrar Venta / Abono</h3>
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <h3 class="text-sm font-bold text-white">+ Registrar Venta / Abono</h3>
+                        <button type="button" @click="showImportModal = true"
+                            class="text-[11px] font-bold text-emerald-400 hover:underline">
+                            📥 Importar archivo
+                        </button>
+                    </div>
                     <p class="text-xs text-slate-400 mb-4">
-                        Registra pagos completos, abonos parciales o cartones apartados sin cancelar.
+                        Registra jugadores uno a uno o carga un lote desde Excel / CSV.
                     </p>
 
                     <form @submit.prevent="submitManualOrder" class="space-y-3.5">
@@ -551,7 +672,8 @@ const riskBannerConfig = computed(() => {
 
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-300">
-                                {{ manualForm.payment_status === 'pending' ? 'Nota / Compromiso de pago' : 'Comprobante / Nota' }}
+                                {{ manualForm.payment_status === 'pending' ? 'Nota / Compromiso de pago' : 'Comprobante / Nota'
+                                }}
                             </label>
                             <input v-model="manualForm.transaction_reference" type="text"
                                 :placeholder="manualForm.payment_status === 'pending' ? 'Ej: Apartado por WhatsApp, paga el viernes' : 'Ej: Ref Nequi #48291'"
@@ -560,7 +682,7 @@ const riskBannerConfig = computed(() => {
 
                         <button type="submit" :disabled="manualForm.processing"
                             class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition">
-                            {{ manualForm.payment_status === 'approved' ? 'Guardar y Aprobar en Caja' :     (manualForm.payment_status === 'partial' ? 'Registrar Abono Parcial' : 'Apartar como Pendiente') }}
+                            {{ manualForm.payment_status === 'approved' ? 'Guardar y Aprobar en Caja' : (manualForm.payment_status === 'partial' ? 'Registrar Abono Parcial' : 'Apartar como Pendiente') }}
                         </button>
                     </form>
                 </div>
@@ -568,7 +690,6 @@ const riskBannerConfig = computed(() => {
                 <!-- Tabla de Pagos Reportados de esta Sala (8 cols) -->
                 <div
                     class="lg:col-span-8 rounded-2xl border border-slate-800 bg-[#0B0F19]/90 overflow-hidden flex flex-col">
-                    <!-- Barra superior con Pestañas de Estado y Buscador -->
                     <div class="p-4 border-b border-slate-800 space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="flex flex-wrap items-center gap-1.5 text-xs">
@@ -595,7 +716,6 @@ const riskBannerConfig = computed(() => {
                             </span>
                         </div>
 
-                        <!-- Buscador + Filtro por Medio -->
                         <div class="flex flex-col sm:flex-row gap-2">
                             <div class="relative flex-1">
                                 <input v-model="searchQuery" type="text"
@@ -645,7 +765,7 @@ const riskBannerConfig = computed(() => {
                                         <div class="text-[11px] text-slate-400">
                                             {{ paymentMethodLabels[order.payment_method] || order.payment_method }}
                                             <span v-if="order.transaction_reference">• {{ order.transaction_reference
-                                                }}</span>
+                                            }}</span>
                                         </div>
                                     </td>
                                     <td class="px-4 py-3">
@@ -709,7 +829,6 @@ const riskBannerConfig = computed(() => {
                         </table>
                     </div>
 
-                    <!-- PAGINACIÓN -->
                     <div v-if="orders.last_page > 1"
                         class="px-5 py-3.5 border-t border-slate-800 bg-[#0E1525]/60 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span class="text-slate-400">
@@ -732,6 +851,72 @@ const riskBannerConfig = computed(() => {
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+
+        <!-- MODAL DE IMPORTACIÓN MASIVA (EXCEL / CSV) -->
+        <div v-if="showImportModal"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm overflow-y-auto"
+            @click.self="showImportModal = false">
+            <div
+                class="w-full max-w-lg rounded-2xl border border-emerald-500/40 bg-[#0B101D] p-6 text-slate-100 shadow-2xl space-y-4 text-xs">
+                <div class="flex items-start justify-between border-b border-slate-800 pb-3">
+                    <div>
+                        <span
+                            class="inline-block rounded-full bg-emerald-500/15 border border-emerald-400/40 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                            Carga Masiva · Caja
+                        </span>
+                        <h3 class="mt-1 text-base font-extrabold text-white">
+                            📥 Importar Jugadores y Cartones (.xlsx / .csv)
+                        </h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">
+                            Lee <strong>nombre</strong>, <strong>telefono</strong> (10 dígitos),
+                            <strong>cartones</strong> y el
+                            <strong>estatus / medio</strong> que venga en cada fila (o aplica respaldo si falta).
+                        </p>
+                    </div>
+                    <button type="button" @click="showImportModal = false"
+                        class="text-slate-400 hover:text-white text-lg">✕</button>
+                </div>
+
+                <form @submit.prevent="submitImportFile" class="space-y-3.5">
+                    <div>
+                        <label class="block text-slate-300 mb-1">Archivo Excel o CSV *</label>
+                        <input type="file" accept=".xlsx,.xls,.csv,.txt" @change="onSelectImportFile"
+                            class="w-full rounded-xl border border-slate-700 bg-[#0E1526] px-3 py-2 text-slate-200" />
+                    </div>
+
+                    <p class="text-[11px] text-slate-400">
+                        Si una fila ya especifica <em>Pagado 100%</em>, <em>Pago Parcial (Abono)</em> o <em>Pendiente
+                            (Sin
+                            pago)</em>, se respetará ese estado por fila.
+                    </p>
+
+                    <div v-if="importSummary"
+                        class="rounded-xl border border-slate-800 bg-[#070B14]/90 p-3 space-y-1.5">
+                        <p class="font-bold text-emerald-400">Resumen de importación:</p>
+                        <p class="text-slate-200">
+                            Importados: <strong>{{ importSummary.imported ?? importSummary.created ?? 'OK' }}</strong>
+                            <span v-if="importSummary.skipped !== undefined"> · Omitidos: <strong>{{
+                                importSummary.skipped }}</strong></span>
+                        </p>
+                        <ul v-if="Array.isArray(importSummary.errors) && importSummary.errors.length > 0"
+                            class="list-disc pl-4 text-[11px] text-rose-300 space-y-0.5 max-h-28 overflow-y-auto">
+                            <li v-for="(errMsg, i) in importSummary.errors" :key="i">{{ errMsg }}</li>
+                        </ul>
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                        <button type="button" @click="showImportModal = false"
+                            class="rounded-xl bg-slate-800 px-4 py-2 font-bold text-slate-200 hover:bg-slate-700">
+                            Cerrar
+                        </button>
+                        <button type="submit" :disabled="importingFile || !importFile"
+                            class="rounded-xl bg-emerald-500 px-4 py-2 font-black text-slate-950 hover:bg-emerald-400 disabled:opacity-50 transition">
+                            {{ importingFile ? 'Importando...' : 'Subir e Importar' }}
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </AuthenticatedLayout>

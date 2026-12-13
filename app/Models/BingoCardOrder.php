@@ -13,24 +13,30 @@ class BingoCardOrder extends Model
 
     protected $fillable = [
         'bingo_room_id',
+        'user_id',
         'player_name',
         'player_phone',
         'card_count',
         'cards_quantity',
         'ball_type',
-        'amount_paid',
-        'payment_reference',
+        'amount',
+        'paid_amount',
+        'payment_method',
+        'transaction_reference',
+        'receipt_path',
         'status',
-        'approved_by',
-        'approved_at',
         'verified_by',
         'verified_at',
+        'rejection_reason',
+        'approved_by',
+        'approved_at',
     ];
 
     protected $casts = [
         'card_count' => 'integer',
         'cards_quantity' => 'integer',
-        'amount_paid' => 'decimal:2',
+        'amount' => 'decimal:2',
+        'paid_amount' => 'decimal:2',
         'approved_at' => 'datetime',
         'verified_at' => 'datetime',
     ];
@@ -214,7 +220,6 @@ class BingoCardOrder extends Model
         $cardsOverride = $swapState['cards'] ?? [];
         $maxShared = $ballType === 90 ? 9 : 13;
 
-        // Recolectar números de otros cartones ya generados en la misma sala
         $existingSets = [];
         $cacheSetsKey = "balotix_room_card_sets_{$this->bingo_room_id}";
         $cachedRoomSets = Cache::get($cacheSetsKey, []);
@@ -409,6 +414,4 @@ class BingoCardOrder extends Model
 
         return $grid;
     }
-
-    
 }

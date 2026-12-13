@@ -7,7 +7,7 @@ import Swal from 'sweetalert2';
 
 const props = defineProps({
     rooms: {
-        type: Object,
+        type: [Object, Array],
         default: () => ({ data: [], links: [] }),
     },
     wompiPublicKey: {
@@ -21,26 +21,28 @@ const statusFilter = ref('all');
 
 const roomsList = computed(() => {
     if (!props.rooms) return [];
-    return Array.isArray(props.rooms) ? props.rooms : (props.rooms.data || []);
+    if (Array.isArray(props.rooms)) return props.rooms;
+    return Array.isArray(props.rooms.data) ? props.rooms.data : [];
 });
 
 const paginationLinks = computed(() => {
     if (!props.rooms || Array.isArray(props.rooms)) return [];
-    return props.rooms.links || [];
+    return Array.isArray(props.rooms.links) ? props.rooms.links : [];
 });
 
 const filteredRooms = computed(() => {
     const q = searchQuery.value.trim().toLowerCase();
 
     return roomsList.value.filter((room) => {
+        if (!room) return false;
         const matchesStatus = statusFilter.value === 'all' || room.status === statusFilter.value;
         if (!matchesStatus) return false;
         if (!q) return true;
 
-        const code = (room.code || '').toLowerCase();
-        const name = (room.name || '').toLowerCase();
-        const adminName = (room.admin?.name || '').toLowerCase();
-        const adminEmail = (room.admin?.email || '').toLowerCase();
+        const code = String(room.code || '').toLowerCase();
+        const name = String(room.name || '').toLowerCase();
+        const adminName = String(room.admin?.name || '').toLowerCase();
+        const adminEmail = String(room.admin?.email || '').toLowerCase();
 
         return code.includes(q) || name.includes(q) || adminName.includes(q) || adminEmail.includes(q);
     });
@@ -50,11 +52,12 @@ const formatCOP = (val) => new Intl.NumberFormat('es-CO', {
     style: 'currency',
     currency: 'COP',
     maximumFractionDigits: 0,
-}).format(val || 0);
+}).format(Number(val) || 0);
 
 const formatDateShort = (dateStr) => {
     if (!dateStr) return 'Sin programar';
     const d = new Date(dateStr);
+    if (Number.isNaN(d.getTime())) return 'Sin programar';
     return d.toLocaleDateString('es-CO', {
         day: '2-digit',
         month: 'short',
@@ -78,6 +81,47 @@ const statusLabel = (status) => {
     if (status === 'cancelled') return 'Cancelada';
     if (status === 'pending_payment') return 'Pendiente Pago';
     return status || 'Borrador';
+};
+
+const isWalletRecharge = (room) => {
+    const refCode = String(room?.payment_reference || '').toUpperCase();
+    const roomName = String(room?.name || '').toLowerCase();
+    return refCode.startsWith('REC-') || roomName.startsWith('recarga bolsa');
+};
+
+const openRechargeDetails = (room) => {
+    const rawPhone = String(room?.admin?.commercial_contact_whatsapp || '').replace(/\D+/g, '');
+    const waPhone = rawPhone
+        ? (rawPhone.startsWith('57') ? rawPhone : `57${rawPhone}`)
+        : '';
+
+    const paidAmount = Number(room?.amount_paid || room?.calculated_price || 0);
+    const walletBalance = Number(room?.admin?.wallet_balance ?? 0);
+    const message = encodeURIComponent(
+        `Hola ${room?.admin?.name || 'Organizador'}, te confirmamos el registro de tu orden/recarga ${room?.code || ''} ` +
+        `(Ref: ${room?.payment_reference || 'N/A'}) por ${formatCOP(paidAmount)} en Balotix.`
+    );
+    const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${message}` : '';
+
+    Swal.fire({
+        title: `Detalle — ${room.code || ''}`,
+        html: `
+            <div class="text-left text-xs space-y-2 text-slate-700">
+                <div><strong>Evento / Recarga:</strong> ${room.name || ''}</div>
+                <div><strong>Organizador:</strong> ${room.admin?.name || 'Sin asignar'} (${room.admin?.email || '—'})</div>
+                <div><strong>Referencia:</strong> ${room.payment_reference || '—'}</div>
+                <div><strong>Estado de pago:</strong> ${room.payment_status || room.status}</div>
+                <div><strong>Monto orden / pagado:</strong> ${formatCOP(room.calculated_price)} / ${formatCOP(room.amount_paid)}</div>
+                <div><strong>Nota / Comprobante:</strong> ${room.manual_payment_note || '—'}</div>
+                <div><strong>Saldo actual en bolsa:</strong> ${formatCOP(walletBalance)}</div>
+                ${waUrl
+                ? `<div class="pt-2"><a href="${waUrl}" target="_blank" rel="noopener" class="inline-block px-3 py-1.5 rounded bg-emerald-600 text-white font-semibold">Confirmar por WhatsApp</a></div>`
+                : `<div class="pt-2 text-amber-700">Sin número de WhatsApp registrado en el perfil del organizador.</div>`
+            }
+            </div>
+        `,
+        confirmButtonText: 'Cerrar',
+    });
 };
 
 const approveManual = async (room) => {
@@ -294,14 +338,16 @@ const deleteRoom = async (room) => {
 
                                 <td class="py-3.5 pl-4 text-right">
                                     <div class="inline-flex flex-wrap justify-end gap-1.5">
-                                        <Link :href="route('bingo-rooms.croupier', room.id)" :class="room.status === 'finished'
-                                            ? 'bg-sky-600/80 hover:bg-sky-600'
-                                            : 'bg-emerald-600/80 hover:bg-emerald-600'"
+                                        <Link v-if="!isWalletRecharge(room)"
+                                            :href="route('bingo-rooms.croupier', room.id)" :class="room.status === 'finished'
+                                                ? 'bg-sky-600/80 hover:bg-sky-600'
+                                                : 'bg-emerald-600/80 hover:bg-emerald-600'"
                                             class="px-2.5 py-1 rounded-lg text-white font-semibold transition">
                                             {{ room.status === 'finished' ? 'Resultados' : 'En Vivo' }}
                                         </Link>
 
-                                        <Link :href="route('bingo-rooms.collection.show', room.id)"
+                                        <Link v-if="room.enable_collection_control"
+                                            :href="route('bingo-rooms.collection.show', room.id)"
                                             class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-semibold transition">
                                             Caja
                                         </Link>
@@ -310,6 +356,12 @@ const deleteRoom = async (room) => {
                                             class="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white font-semibold transition">
                                             Flyer & QR
                                         </Link>
+
+                                        <button v-if="isWalletRecharge(room)" type="button"
+                                            @click="openRechargeDetails(room)"
+                                            class="px-2.5 py-1 rounded-lg bg-cyan-600/80 hover:bg-cyan-600 text-white font-semibold transition">
+                                            Bolsa / Pago
+                                        </button>
 
                                         <template
                                             v-if="room.billing_type === 'paid' && room.payment_status !== 'approved'">
