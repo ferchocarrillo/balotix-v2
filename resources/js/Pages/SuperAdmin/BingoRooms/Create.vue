@@ -56,12 +56,12 @@ const defaultFlyerConfig = () => ({
     },
 });
 
-const makeDefaultRoundPrize = (roundIndex = 1) => {
-    if (roundIndex === 1) {
-        return { round: 1, type: 'money', amount: 1000000, item_text: '' };
-    }
-    return { round: roundIndex, type: 'item', amount: 0, item_text: '' };
-};
+const makeEmptyRoundPrize = (roundIndex = 1) => ({
+    round: roundIndex,
+    type: 'item',
+    amount: 0,
+    item_text: '',
+});
 
 const page = usePage();
 const activeConfigTab = ref('general');
@@ -96,9 +96,9 @@ const form = useForm({
     max_cards_allowed: 200,
     max_rounds_allowed: 3,
     round_prizes: [
-        { round: 1, type: 'item', amount: 0, item_text: 'Bono para reclamar un pollo' },
-        { round: 2, type: 'item', amount: 0, item_text: 'Cojín de lechona' },
-        { round: 3, type: 'item', amount: 0, item_text: 'Ancheta de licores' },
+        makeEmptyRoundPrize(1),
+        makeEmptyRoundPrize(2),
+        makeEmptyRoundPrize(3),
     ],
     ball_type: '75',
     winning_patterns: ['line', 'four_corners', 'full_house'],
@@ -107,7 +107,7 @@ const form = useForm({
     announcer_voice: 'female',
     scheduled_at: '',
     prize_amount: 0,
-    prize_description: 'Premios por ronda',
+    prize_description: '',
     card_price: 6000,
     promo_pack_text: '4 CARTONES x $20.000',
     flyer_headline: 'GRAN BINGO DE PREMIOS',
@@ -123,32 +123,58 @@ const formatCOP = (val) => new Intl.NumberFormat('es-CO', {
     maximumFractionDigits: 0,
 }).format(val || 0);
 
+const normalizeRoundNumbers = (list) => {
+    return list.map((item, idx) => ({
+        round: idx + 1,
+        type: item.type === 'money' ? 'money' : 'item',
+        amount: Number(item.amount || 0),
+        item_text: String(item.item_text || ''),
+    }));
+};
+
 const syncRoundPrizesWithRoundsCount = (roundsCount) => {
-    const totalRounds = Math.max(1, Math.min(20, Number(roundsCount) || 1));
+    const totalRounds = Math.max(1, Math.min(30, Number(roundsCount) || 1));
     const current = Array.isArray(form.round_prizes) ? [...form.round_prizes] : [];
     const next = [];
 
     for (let r = 1; r <= totalRounds; r++) {
-        const existing = current.find((item) => Number(item.round) === r) || current[r - 1];
+        const existing = current[r - 1];
         if (existing) {
             next.push({
                 round: r,
-                type: existing.type === 'item' ? 'item' : 'money',
+                type: existing.type === 'money' ? 'money' : 'item',
                 amount: Number(existing.amount || 0),
                 item_text: String(existing.item_text || ''),
             });
         } else {
-            next.push(makeDefaultRoundPrize(r));
+            next.push(makeEmptyRoundPrize(r));
         }
     }
 
     form.round_prizes = next;
 };
 
+const addRoundPrize = () => {
+    const nextCount = (Number(form.max_rounds_allowed) || form.round_prizes.length || 0) + 1;
+    form.max_rounds_allowed = Math.min(30, nextCount);
+    syncRoundPrizesWithRoundsCount(form.max_rounds_allowed);
+};
+
+const removeRoundPrize = (index) => {
+    const current = Array.isArray(form.round_prizes) ? [...form.round_prizes] : [];
+    if (current.length <= 1) {
+        Swal.fire('Mínimo 1 ronda', 'La sala debe tener al menos una ronda configurada.', 'info');
+        return;
+    }
+    current.splice(index, 1);
+    form.round_prizes = normalizeRoundNumbers(current);
+    form.max_rounds_allowed = form.round_prizes.length;
+};
+
 const totalMoneyFromRounds = computed(() => {
     if (!Array.isArray(form.round_prizes)) return 0;
     return form.round_prizes.reduce((sum, rp) => {
-        if (rp.type !== 'item') {
+        if (rp.type === 'money') {
             return sum + (Number(rp.amount) || 0);
         }
         return sum;
@@ -158,16 +184,16 @@ const totalMoneyFromRounds = computed(() => {
 const formattedRoundPrizes = computed(() => {
     const list = Array.isArray(form.round_prizes) ? form.round_prizes : [];
     return list.map((rp, idx) => {
-        const roundNum = Number(rp.round || idx + 1);
-        const isItem = rp.type === 'item';
-        const text = isItem
-            ? (String(rp.item_text || '').trim() || `Premio en especie Ronda ${roundNum}`)
-            : formatCOP(Number(rp.amount) || 0);
+        const roundNum = idx + 1;
+        const isMoney = rp.type === 'money';
+        const display = isMoney
+            ? ((Number(rp.amount) || 0) > 0 ? formatCOP(Number(rp.amount)) : 'Por definir')
+            : (String(rp.item_text || '').trim() || 'Por definir');
 
         return {
             round: roundNum,
-            type: isItem ? 'item' : 'money',
-            display: text,
+            type: isMoney ? 'money' : 'item',
+            display,
         };
     });
 });
@@ -177,9 +203,15 @@ const hasOnlyItemPrizes = computed(() => {
     return list.length > 0 && list.every((item) => item.type === 'item');
 });
 
+const hasOnlyMoneyPrizes = computed(() => {
+    const list = formattedRoundPrizes.value;
+    return list.length > 0 && list.every((item) => item.type === 'money');
+});
+
 watch(
     () => form.max_rounds_allowed,
     (newCount) => {
+        if (newCount === '' || newCount === null || newCount === undefined) return;
         syncRoundPrizesWithRoundsCount(newCount);
     }
 );
@@ -191,9 +223,7 @@ watch(
         form.prize_amount = moneySum;
 
         const summaryParts = formattedRoundPrizes.value.map((p) => `R${p.round}: ${p.display}`);
-        if (summaryParts.length > 0) {
-            form.prize_description = summaryParts.join(' | ');
-        }
+        form.prize_description = summaryParts.join(' | ');
     },
     { deep: true }
 );
@@ -249,17 +279,22 @@ const hydrateFromRoom = (room) => {
     if (room.scheduled_at !== undefined && room.scheduled_at !== null) {
         form.scheduled_at = toBogotaDatetimeLocal(room.scheduled_at);
     }
+    if (room.max_rounds_allowed) {
+        form.max_rounds_allowed = Number(room.max_rounds_allowed);
+    }
     if (Array.isArray(room.round_prizes) && room.round_prizes.length > 0) {
         form.round_prizes = room.round_prizes.map((rp, idx) => ({
-            round: Number(rp.round || idx + 1),
-            type: rp.type === 'item' ? 'item' : 'money',
+            round: idx + 1,
+            type: rp.type === 'money' ? 'money' : 'item',
             amount: Number(rp.amount || 0),
             item_text: String(rp.item_text || ''),
         }));
-    } else if (room.prize_amount !== undefined && room.prize_amount !== null) {
-        form.prize_amount = Number(room.prize_amount);
+    } else {
+        syncRoundPrizesWithRoundsCount(form.max_rounds_allowed);
     }
-    if (room.prize_description) form.prize_description = room.prize_description;
+    if (room.prize_description && !form.prize_description) {
+        form.prize_description = room.prize_description;
+    }
     if (room.card_price !== undefined && room.card_price !== null) {
         form.card_price = Number(room.card_price);
     }
@@ -486,38 +521,32 @@ const previewData = computed(() => {
     const roundItems = formattedRoundPrizes.value;
     const isSingleRound = roundItems.length === 1;
     const singlePrize = isSingleRound ? roundItems[0].display : '';
-    const prizeBoxTitle = hasOnlyItemPrizes.value
-        ? (isSingleRound ? 'Premio de la Ronda' : 'Premios por Ronda en Especie')
-        : (isSingleRound ? 'Premio de la Ronda' : 'Plan de Premios por Ronda');
 
-    if (r && r.code) {
-        return {
-            headline: form.flyer_headline || r.flyer_headline || (r.name ? r.name.toUpperCase() : 'GRAN BINGO DE PREMIOS'),
-            dateLabel: (form.scheduled_at || r.scheduled_at)
-                ? formatDateShort(form.scheduled_at || r.scheduled_at)
-                : 'FECHA POR CONFIRMAR',
-            prizeBoxTitle,
-            isSingleRound,
-            singlePrize,
-            roundItems,
-            promo: form.promo_pack_text || r.promo_pack_text || defaultPromo,
-            code: r.code,
-            joinUrl: r.public_join_url || `${window.location.origin}/sala/${r.code}`,
-            whatsappCopy: form.flyer_whatsapp_copy || r.flyer_whatsapp_copy || '',
-        };
+    let prizeBoxTitle = `Premios (${roundItems.length} ${roundItems.length === 1 ? 'Ronda' : 'Rondas'})`;
+    if (isSingleRound) {
+        prizeBoxTitle = 'Premio de la Ronda';
+    } else if (hasOnlyItemPrizes.value) {
+        prizeBoxTitle = `Premios por Ronda en Especie (${roundItems.length} Rondas)`;
+    } else if (hasOnlyMoneyPrizes.value) {
+        prizeBoxTitle = `Plan de Premios por Ronda (${roundItems.length} Rondas)`;
     }
 
+    const code = r?.code || 'POR-CREAR';
+    const joinUrl = r?.public_join_url || `${window.location.origin}/sala/${code}`;
+
     return {
-        headline: form.flyer_headline || (form.name ? form.name.toUpperCase() : 'GRAN BINGO DE PREMIOS'),
-        dateLabel: form.scheduled_at ? formatDateShort(form.scheduled_at) : '15 DE DICIEMBRE',
+        headline: form.flyer_headline || r?.flyer_headline || (form.name || r?.name ? (form.name || r.name).toUpperCase() : 'GRAN BINGO DE PREMIOS'),
+        dateLabel: (form.scheduled_at || r?.scheduled_at)
+            ? formatDateShort(form.scheduled_at || r.scheduled_at)
+            : 'FECHA POR CONFIRMAR',
         prizeBoxTitle,
         isSingleRound,
         singlePrize,
         roundItems,
-        promo: form.promo_pack_text || defaultPromo,
-        code: 'POR-CREAR',
-        joinUrl: `${window.location.origin}/sala/POR-CREAR`,
-        whatsappCopy: form.flyer_whatsapp_copy,
+        promo: form.promo_pack_text || r?.promo_pack_text || defaultPromo,
+        code,
+        joinUrl,
+        whatsappCopy: form.flyer_whatsapp_copy || r?.flyer_whatsapp_copy || '',
     };
 });
 
@@ -685,16 +714,16 @@ const validateClientFields = () => {
 
     const roundsList = Array.isArray(form.round_prizes) ? form.round_prizes : [];
     const hasInvalidRoundPrize = roundsList.some((rp) => {
-        if (rp.type === 'item') {
-            return !String(rp.item_text || '').trim();
+        if (rp.type === 'money') {
+            return (Number(rp.amount) || 0) <= 0;
         }
-        return (Number(rp.amount) || 0) <= 0;
+        return !String(rp.item_text || '').trim();
     });
 
     if (hasInvalidRoundPrize) {
         missing.push({
             tab: 'prizes',
-            text: 'Define el monto o el premio en especie de cada ronda (Pestaña 2. Premios)',
+            text: 'Completa el premio (en especie o dinero) de cada ronda activa (Pestaña 2. Premios)',
         });
     }
 
@@ -709,6 +738,7 @@ const submitRoom = () => {
     if (form.billing_type === 'courtesy') {
         form.card_price = 0;
     }
+    form.max_rounds_allowed = form.round_prizes.length;
     form.prize_amount = totalMoneyFromRounds.value;
 
     const missing = validateClientFields();
@@ -805,7 +835,8 @@ const submitRoom = () => {
                         <div>
                             <h3 class="text-base font-bold text-white">Configurar Nueva Sala & Flyer</h3>
                             <p class="text-[11px] text-slate-400">
-                                {{ billingSummaryLabel }} • {{ form.ball_type }} balotas • {{ form.max_rounds_allowed }}
+                                {{ billingSummaryLabel }} • {{ form.ball_type }} balotas • {{ form.round_prizes.length
+                                }}
                                 ronda(s) • Voz: {{
                                     form.announcer_voice === 'male' ? 'Hombre' : 'Mujer' }}
                                 <span v-if="activeRoom?.code" class="text-emerald-300 font-mono font-bold"> • Sala: {{
@@ -824,7 +855,7 @@ const submitRoom = () => {
                             <button type="button" @click="activeConfigTab = 'prizes'"
                                 :class="activeConfigTab === 'prizes' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'"
                                 class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
-                                <span>2. Premios</span>
+                                <span>2. Premios ({{ form.round_prizes.length }})</span>
                                 <span v-if="hasPrizesErrors" class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
                             </button>
                             <button type="button" @click="activeConfigTab = 'rules'"
@@ -914,7 +945,7 @@ const submitRoom = () => {
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-300">Nombre del Evento / Sala
                                         *</label>
-                                    <input v-model="form.name" type="text" placeholder="Ej: Gran Bingo de Rondas"
+                                    <input v-model="form.name" type="text" placeholder="Nombre de tu evento o sala"
                                         class="mt-1 block w-full rounded-xl border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.3)] bg-[#0E1525] text-white placeholder-slate-500 focus:border-white focus:ring-white/40 text-sm" />
                                     <p v-if="form.errors.name" class="text-xs text-rose-400 mt-1">{{ form.errors.name }}
                                     </p>
@@ -977,7 +1008,7 @@ const submitRoom = () => {
                                         <label class="block text-[11px] font-semibold text-slate-300">Cantidad de
                                             Rondas</label>
                                         <input v-model.number="form.max_rounds_allowed" type="number"
-                                            :min="safePricingRule.min_rounds" max="20"
+                                            :min="safePricingRule.min_rounds" max="30"
                                             class="mt-1 block w-full rounded-xl border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.3)] bg-[#0E1525] text-white text-sm" />
                                         <span class="text-[10px] text-slate-400">{{
                                             formatCOP(safePricingRule.price_per_round)
@@ -1032,68 +1063,76 @@ const submitRoom = () => {
                                     class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-white/25 text-[11px] text-slate-300">
                                     <span>
                                         El Admin asignado llevará el seguimiento y hará de crupier con la dinámica
-                                        estándar. Los
-                                        jugadores entran vía QR y pasan directo a sala de espera.
+                                        estándar. Los jugadores entran vía QR y pasan directo a sala de espera.
                                     </span>
                                     <span class="font-bold text-amber-300 shrink-0">Cobro: $0 COP</span>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- PESTAÑA 2: PREMIOS POR RONDA (DINERO O EN ESPECIE) -->
+                        <!-- PESTAÑA 2: PREMIOS DINÁMICOS POR RONDA (1 A 30 RONDAS, DINERO O ESPECIE) -->
                         <div v-show="activeConfigTab === 'prizes'" class="space-y-3.5">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                     <span class="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                                        Premios por Ronda (Dinero o En Especie)
+                                        Premios por Ronda ({{ form.round_prizes.length }} rondas)
                                     </span>
                                     <p class="text-[11px] text-slate-400">
-                                        Configura cada ronda con dinero o premios en especie (ej. bono de pollo, cojín
-                                        de
-                                        lechona, ancheta de licores).
+                                        Cada ronda puede tener premio en especie o en dinero. Agrega o quita rondas
+                                        según tu
+                                        evento.
                                     </p>
                                 </div>
-                                <div class="flex items-center gap-3 text-[11px]">
-                                    <span class="text-emerald-300 font-semibold">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="text-[11px] text-emerald-300 font-semibold mr-1">
                                         Total dinero: {{ formatCOP(totalMoneyFromRounds) }}
                                     </span>
-                                    <span v-if="!canGenerateWhatsappAi" class="text-amber-300/90 font-semibold">
-                                        Crea la sala para generar WhatsApp con IA
-                                    </span>
+                                    <button type="button" @click="addRoundPrize"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white border border-white/60 transition">
+                                        + Agregar Ronda
+                                    </button>
                                 </div>
                             </div>
 
-                            <!-- Lista de premios por ronda -->
+                            <!-- Lista dinámica y editable de rondas -->
                             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                                <div v-for="rp in form.round_prizes" :key="rp.round"
+                                <div v-for="(rp, idx) in form.round_prizes" :key="`round-prize-${idx}`"
                                     class="p-3 rounded-xl bg-[#0E1525] border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.25)] space-y-2">
                                     <div class="flex items-center justify-between gap-2">
                                         <span class="text-xs font-extrabold text-amber-300">
-                                            Ronda {{ rp.round }}
+                                            Ronda {{ idx + 1 }}
                                         </span>
-                                        <div class="inline-flex rounded-lg bg-[#0B0F19] p-0.5 border border-white/30">
-                                            <button type="button" @click="rp.type = 'item'"
-                                                :class="rp.type === 'item' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'"
-                                                class="px-2 py-0.5 rounded-md text-[10px] transition">
-                                                🎁 En especie
-                                            </button>
-                                            <button type="button" @click="rp.type = 'money'"
-                                                :class="rp.type === 'money' ? 'bg-emerald-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'"
-                                                class="px-2 py-0.5 rounded-md text-[10px] transition">
-                                                💵 Dinero
+                                        <div class="flex items-center gap-1.5">
+                                            <div
+                                                class="inline-flex rounded-lg bg-[#0B0F19] p-0.5 border border-white/30">
+                                                <button type="button" @click="rp.type = 'item'"
+                                                    :class="rp.type === 'item' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'"
+                                                    class="px-2 py-0.5 rounded-md text-[10px] transition">
+                                                    🎁 Especie
+                                                </button>
+                                                <button type="button" @click="rp.type = 'money'"
+                                                    :class="rp.type === 'money' ? 'bg-emerald-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'"
+                                                    class="px-2 py-0.5 rounded-md text-[10px] transition">
+                                                    💵 Dinero
+                                                </button>
+                                            </div>
+                                            <button v-if="form.round_prizes.length > 1" type="button"
+                                                @click="removeRoundPrize(idx)" title="Quitar ronda"
+                                                class="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-400/30 transition">
+                                                ✕
                                             </button>
                                         </div>
                                     </div>
 
                                     <div v-if="rp.type === 'item'">
                                         <input v-model="rp.item_text" type="text"
-                                            :placeholder="rp.round === 1 ? 'Ej: Bono para reclamar un pollo' : (rp.round === 2 ? 'Ej: Cojín de lechona' : 'Ej: Ancheta de licores o premio')"
+                                            :placeholder="`Premio de la Ronda ${idx + 1}`"
                                             class="block w-full rounded-lg border border-white/65 bg-[#0B0F19] text-white placeholder-slate-500 text-xs py-1.5 px-2.5" />
                                     </div>
 
                                     <div v-else>
                                         <input v-model.number="rp.amount" type="number" min="0" step="1000"
-                                            placeholder="Valor en COP (Ej: 200000)"
+                                            :placeholder="`Monto COP Ronda ${idx + 1}`"
                                             class="block w-full rounded-lg border border-white/65 bg-[#0B0F19] text-white placeholder-slate-500 text-xs py-1.5 px-2.5" />
                                     </div>
                                 </div>
@@ -1115,8 +1154,8 @@ const submitRoom = () => {
                                     <label class="block text-[11px] font-semibold text-slate-400">Texto Oferta /
                                         Combo</label>
                                     <input v-model="form.promo_pack_text" type="text"
-                                        placeholder="Ej: 4 CARTONES x $20.000 o CORTESÍA"
-                                        class="mt-1 block w-full rounded-xl border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.3)] bg-[#0E1525] text-white text-sm" />
+                                        placeholder="Texto de oferta o participación"
+                                        class="mt-1 block w-full rounded-xl border border-white/75 shadow-[0_0_12px_rgba(255,255,255,0.3)] bg-[#0E1525] text-white placeholder-slate-500 text-sm" />
                                 </div>
 
                                 <div>
@@ -1135,7 +1174,7 @@ const submitRoom = () => {
                                         :disabled="isGeneratingAi || !canGenerateWhatsappAi"
                                         class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed border border-white/70 transition">
                                         <span>{{ isGeneratingAi ? 'Redactando...' : '✨ Generar WhatsApp con IA'
-                                            }}</span>
+                                        }}</span>
                                     </button>
                                 </div>
                                 <textarea v-model="form.flyer_whatsapp_copy" rows="2"
@@ -1169,7 +1208,7 @@ const submitRoom = () => {
                                     class="p-3 rounded-xl bg-[#0E1525] border-2 border-white/85 shadow-[0_0_18px_rgba(255,255,255,0.45)] h-[84px] flex flex-col justify-between">
                                     <label class="block text-[11px] font-semibold text-slate-400">Rondas del
                                         Evento</label>
-                                    <input v-model.number="form.max_rounds_allowed" type="number" min="1" max="20"
+                                    <input v-model.number="form.max_rounds_allowed" type="number" min="1" max="30"
                                         class="block w-full rounded-lg border border-white/70 bg-[#0B0F19] text-white text-xs py-1.5" />
                                 </div>
 
@@ -1214,7 +1253,7 @@ const submitRoom = () => {
 
                             <div class="flex-1 min-h-0 ">
                                 <BingoRoundPatternSelector v-model="form.winning_patterns"
-                                    :max-rounds="form.max_rounds_allowed" :ball-type="form.ball_type" />
+                                    :max-rounds="form.round_prizes.length" :ball-type="form.ball_type" />
                             </div>
                         </div>
 
@@ -1226,7 +1265,7 @@ const submitRoom = () => {
                                     <p class="text-[11px] text-slate-400">
                                         <template v-if="canGenerateWhatsappAi">
                                             Sala activa <strong class="font-mono text-emerald-300">{{ activeRoom.code
-                                                }}</strong> — genera el mensaje de WhatsApp con IA y descarga el PNG
+                                            }}</strong> — {{ form.round_prizes.length }} ronda(s) configuradas
                                         </template>
                                         <template v-else>
                                             Crea la sala primero para habilitar la generación de mensaje WhatsApp con IA
@@ -1235,6 +1274,10 @@ const submitRoom = () => {
                                     </p>
                                 </div>
                                 <div class="flex flex-wrap items-center gap-2">
+                                    <button type="button" @click="activeConfigTab = 'prizes'"
+                                        class="py-1.5 px-3 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 transition">
+                                        ✏️ Editar Premios ({{ form.round_prizes.length }})
+                                    </button>
                                     <button type="button" @click="generateWithAi"
                                         :disabled="isGeneratingAi || !canGenerateWhatsappAi"
                                         class="py-1.5 px-3 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed text-white border border-white/80 shadow-[0_0_14px_rgba(255,255,255,0.45)] transition">
@@ -1287,9 +1330,9 @@ const submitRoom = () => {
                                             {{ previewData.headline }}
                                         </h4>
 
-                                        <!-- Premios por ronda (dinero o en especie) -->
+                                        <!-- Premios dinámicos según cantidad de rondas -->
                                         <div
-                                            class="my-2.5 py-2 px-3 rounded-xl bg-black/40 backdrop-blur-xs border border-white/15 text-left">
+                                            class="my-2.5 py-2 px-3 rounded-xl bg-black/45 backdrop-blur-xs border border-white/15 text-left">
                                             <p
                                                 class="text-[9px] font-bold tracking-widest text-slate-200 uppercase text-center mb-1.5">
                                                 {{ previewData.prizeBoxTitle }}
@@ -1302,7 +1345,7 @@ const submitRoom = () => {
                                                 </p>
                                             </div>
 
-                                            <ul v-else class="space-y-1 max-h-28 overflow-y-auto pr-0.5">
+                                            <ul v-else class="space-y-1 max-h-32 overflow-y-auto pr-0.5">
                                                 <li v-for="rp in previewData.roundItems" :key="rp.round"
                                                     class="flex items-baseline justify-between gap-2 text-xs leading-snug">
                                                     <span class="font-extrabold text-white/90 shrink-0">
@@ -1457,7 +1500,7 @@ const submitRoom = () => {
                                                 v-model.number="form.flyer_config.qr_size" class="flex-1" />
                                         </div>
                                         <input v-model="form.flyer_config.custom_note.text" type="text"
-                                            placeholder="Ej: Reclamo de premios en punto autorizado • Transmisión en vivo"
+                                            placeholder="Nota adicional para el flyer"
                                             class="block w-full rounded-xl border border-white/70 bg-[#0B0F19] text-white placeholder-slate-500 text-xs py-1.5" />
                                     </div>
                                 </div>
