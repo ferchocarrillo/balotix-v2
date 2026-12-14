@@ -261,7 +261,7 @@ return [
     'pyramid' => ['name' => 'Pirámide / Triángulo', 'category' => 'Especiales', 'mask' => [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
     'inverted_pyramid' => ['name' => 'Copa / Pirámide Invertida', 'category' => 'Especiales', 'mask' => [1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0]],
     'christmas_tree' => ['name' => 'Árbol de Navidad', 'category' => 'Especiales', 'mask' => [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0]],
-    'airplane' => ['name' => 'Avión', 'category' => 'Especiales', 'mask' => [0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0]],
+    'airplane' => ['name' => 'Avión', 'category' => 'Especiales', 'mask' => [0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0]],
     'house' => ['name' => 'Casita', 'category' => 'Especiales', 'mask' => [0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1]],
     'crown' => ['name' => 'Corona Real', 'category' => 'Especiales', 'mask' => [1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
     'stairs' => ['name' => 'Escalera', 'category' => 'Especiales', 'mask' => [0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]],

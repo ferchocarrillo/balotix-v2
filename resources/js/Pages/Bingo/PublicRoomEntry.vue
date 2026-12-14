@@ -93,22 +93,6 @@ const tutorialVideoSrc = computed(
 );
 const tutorialVideoFailed = ref(false);
 
-const openTutorialModal = () => {
-    unlockBrowserAudio();
-    tutorialVideoFailed.value = false;
-    if (videoPlayerRef.value && !videoPlayerRef.value.paused) {
-        videoPlayerRef.value.pause();
-    }
-    showTutorialModal.value = true;
-};
-
-const closeTutorialModal = () => {
-    showTutorialModal.value = false;
-    if (videoPlayerRef.value && activeAds.value.length > 0) {
-        videoPlayerRef.value.play().catch(() => { });
-    }
-};
-
 // Desbloqueo global de audio para sesión SPA
 const isAudioSessionUnlocked = () => {
     try {
@@ -133,13 +117,45 @@ const unlockBrowserAudio = () => {
     }
 };
 
-// 1. REPRODUCTOR ÚNICO DE COMERCIALES EN VIDEO
+// 1. CIRCUITO DE COMERCIALES EN VIDEO + ANFITRIÓN 2D
 const videoPlayerRef = ref(null);
 const currentAdIndex = ref(0);
 const videoProgress = ref(0);
 const isMuted = ref(!isAudioSessionUnlocked());
 const cardsSectionRef = ref(null);
 const phoneInputRef = ref(null);
+
+const hostSpeechSupported =
+    typeof window !== 'undefined' && 'speechSynthesis' in window;
+const isHostSpeaking = ref(false);
+const hostElapsedSeconds = ref(0);
+const HOST_TURN_DURATION = 16;
+let hostTickInterval = null;
+
+const formatCOP = (val) => {
+    return new Intl.NumberFormat('es-CO', {
+        style: 'currency',
+        currency: 'COP',
+        maximumFractionDigits: 0,
+    }).format(val || 0);
+};
+
+const hostScriptText = computed(() => {
+    const r = props.room || {};
+    const rounds = Number(r.max_rounds_allowed || 1);
+    const balls = r.ball_type || '75';
+    const prizeText = r.prize_description
+        ? `Premios: ${r.prize_description}.`
+        : r.prize_amount
+            ? `Premio mayor: ${formatCOP(r.prize_amount)}.`
+            : '';
+
+    if (isCourtesyRoom.value) {
+        return `¡Bienvenidos a ${r.name || 'este bingo de cortesía'}! Modalidad de ${balls} balotas y ${rounds} ${rounds === 1 ? 'ronda' : 'rondas'}. ${prizeText} Registra tu nombre y celular para pasar a la sala de espera.`;
+    }
+
+    return `¡Bienvenidos a ${r.name || 'nuestra sala de bingo'}! Jugamos con ${balls} balotas y ${rounds} ${rounds === 1 ? 'ronda' : 'rondas'}. ${prizeText} Marca tus balotas a medida que salen y canta bingo al completar la figura.`;
+});
 
 const activeAds = computed(() => {
     if (props.lobbyAds && props.lobbyAds.length > 0) {
@@ -159,7 +175,58 @@ const activeAds = computed(() => {
     return [];
 });
 
-const currentAd = computed(() => activeAds.value[currentAdIndex.value] || null);
+const circuitItems = computed(() => {
+    const ads = activeAds.value.map((ad, idx) => ({
+        uid: `ad-${ad.id ?? idx}`,
+        kind: 'ad',
+        ad,
+    }));
+
+    const hostTurn = {
+        uid: 'host-2d-turn',
+        kind: 'host',
+        title: 'Anfitrión Balotix · Reglas y Premios',
+        sponsor_name: 'Guía 2D',
+        text: hostScriptText.value,
+    };
+
+    if (ads.length === 0) return [hostTurn];
+
+    const merged = [];
+    ads.forEach((item, idx) => {
+        merged.push(item);
+        if (idx === 0) {
+            merged.push(hostTurn);
+        }
+    });
+    return merged;
+});
+
+watch(circuitItems, (list) => {
+    if (currentAdIndex.value >= list.length) {
+        currentAdIndex.value = 0;
+    }
+});
+
+const currentCircuitItem = computed(
+    () => circuitItems.value[currentAdIndex.value] || null
+);
+const currentAd = computed(() =>
+    currentCircuitItem.value?.kind === 'ad' ? currentCircuitItem.value.ad : null
+);
+
+const stopHostSpeech = () => {
+    isHostSpeaking.value = false;
+    clearInterval(hostTickInterval);
+    hostTickInterval = null;
+    if (hostSpeechSupported) {
+        try {
+            window.speechSynthesis.cancel();
+        } catch (e) {
+            // Ignorar si el navegador bloquea cancelación
+        }
+    }
+};
 
 const attemptPlayLobbyVideo = () => {
     if (showTutorialModal.value) return;
@@ -177,24 +244,93 @@ const attemptPlayLobbyVideo = () => {
     }
 };
 
-const playNextAd = () => {
-    if (activeAds.value.length === 0) return;
+const startHostTurn = () => {
+    stopHostSpeech();
+    hostElapsedSeconds.value = 0;
     videoProgress.value = 0;
 
-    if (activeAds.value.length === 1 && videoPlayerRef.value) {
+    if (hostSpeechSupported && !isMuted.value && !showTutorialModal.value) {
+        try {
+            const utterance = new SpeechSynthesisUtterance(hostScriptText.value);
+            utterance.lang = 'es-CO';
+            utterance.rate = 1.02;
+            utterance.onstart = () => {
+                isHostSpeaking.value = true;
+            };
+            utterance.onend = () => {
+                isHostSpeaking.value = false;
+            };
+            utterance.onerror = () => {
+                isHostSpeaking.value = false;
+            };
+            window.speechSynthesis.speak(utterance);
+            isHostSpeaking.value = true;
+        } catch (e) {
+            isHostSpeaking.value = false;
+        }
+    }
+
+    hostTickInterval = setInterval(() => {
+        hostElapsedSeconds.value += 0.2;
+        videoProgress.value = Math.min(
+            100,
+            (hostElapsedSeconds.value / HOST_TURN_DURATION) * 100
+        );
+
+        if (hostElapsedSeconds.value >= HOST_TURN_DURATION) {
+            playNextCircuitItem();
+        }
+    }, 200);
+};
+
+const playNextCircuitItem = () => {
+    stopHostSpeech();
+    videoProgress.value = 0;
+    const total = circuitItems.value.length;
+    if (total === 0) return;
+
+    if (total === 1 && currentCircuitItem.value?.kind === 'ad' && videoPlayerRef.value) {
         videoPlayerRef.value.currentTime = 0;
         attemptPlayLobbyVideo();
         return;
     }
 
-    currentAdIndex.value = (currentAdIndex.value + 1) % activeAds.value.length;
+    currentAdIndex.value = (currentAdIndex.value + 1) % total;
 };
 
-watch(currentAdIndex, () => {
-    setTimeout(() => {
-        attemptPlayLobbyVideo();
-    }, 50);
-});
+watch(
+    () => currentCircuitItem.value?.uid,
+    (uid) => {
+        if (uid === 'host-2d-turn') {
+            startHostTurn();
+        } else {
+            stopHostSpeech();
+            setTimeout(() => {
+                attemptPlayLobbyVideo();
+            }, 50);
+        }
+    },
+    { immediate: true }
+);
+
+const openTutorialModal = () => {
+    unlockBrowserAudio();
+    stopHostSpeech();
+    tutorialVideoFailed.value = false;
+    if (videoPlayerRef.value && !videoPlayerRef.value.paused) {
+        videoPlayerRef.value.pause();
+    }
+    showTutorialModal.value = true;
+};
+
+const closeTutorialModal = () => {
+    showTutorialModal.value = false;
+    if (currentCircuitItem.value?.kind === 'host') {
+        startHostTurn();
+    } else if (videoPlayerRef.value && currentAd.value) {
+        videoPlayerRef.value.play().catch(() => { });
+    }
+};
 
 const handleTimeUpdate = () => {
     const el = videoPlayerRef.value;
@@ -205,6 +341,14 @@ const handleTimeUpdate = () => {
 const toggleMute = () => {
     unlockBrowserAudio();
     isMuted.value = !isMuted.value;
+    if (currentCircuitItem.value?.kind === 'host') {
+        if (!isMuted.value) {
+            startHostTurn();
+        } else {
+            stopHostSpeech();
+        }
+        return;
+    }
     if (videoPlayerRef.value) {
         videoPlayerRef.value.muted = isMuted.value;
         if (!isMuted.value && videoPlayerRef.value.paused && !showTutorialModal.value) {
@@ -562,7 +706,11 @@ watch(
 );
 
 onMounted(() => {
-    attemptPlayLobbyVideo();
+    if (currentCircuitItem.value?.kind === 'host') {
+        startHostTurn();
+    } else {
+        attemptPlayLobbyVideo();
+    }
     window.addEventListener('pointerdown', handleFirstUserGesture, { once: true });
 
     clockTimer = setInterval(() => {
@@ -595,6 +743,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+    stopHostSpeech();
     window.removeEventListener('pointerdown', handleFirstUserGesture);
     clearInterval(clockTimer);
     if (window.Echo) {
@@ -727,14 +876,6 @@ const submitReservation = () => {
             Swal.fire('Atención', first, 'warning');
         },
     });
-};
-
-const formatCOP = (val) => {
-    return new Intl.NumberFormat('es-CO', {
-        style: 'currency',
-        currency: 'COP',
-        maximumFractionDigits: 0,
-    }).format(val || 0);
 };
 
 const formatFullDate = (iso) => {
@@ -905,15 +1046,57 @@ const tickerItems = computed(() => {
                 </div>
             </div>
 
-            <!-- 4. VENTANA DE VIDEO COMPACTA -->
+            <!-- 4. VENTANA DE VIDEO / ANFITRIÓN 2D COMPACTA -->
             <div class="px-3 pt-2 pb-1.5 flex justify-center">
-                <template v-if="currentAd">
+                <template v-if="currentCircuitItem">
                     <div
                         class="w-full max-w-xl h-44 sm:h-56 rounded-2xl overflow-hidden bg-black border border-slate-800 relative flex items-center justify-center shadow-lg">
-                        <video ref="videoPlayerRef" :key="currentAd.resolved_video_url"
-                            :src="currentAd.resolved_video_url" autoplay :muted="isMuted" playsinline preload="metadata"
-                            @play="registerAdImpression(currentAd)" @timeupdate="handleTimeUpdate" @ended="playNextAd"
-                            @error="playNextAd" class="w-full h-full object-contain bg-black"></video>
+                        <div v-if="currentCircuitItem.kind === 'host'"
+                            class="w-full h-full bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#090D16] px-3 py-2 flex items-center gap-3">
+                            <div class="w-24 sm:w-28 h-full shrink-0 flex items-center justify-center">
+                                <svg viewBox="0 0 120 130" class="w-full h-full overflow-visible"
+                                    :class="isHostSpeaking ? 'host-bob-active' : 'host-idle'">
+                                    <circle cx="60" cy="64" r="46" fill="rgba(56, 189, 248, 0.14)" />
+                                    <path d="M28 122 C28 95, 92 95, 92 122 Z" fill="#1D4ED8" stroke="#93C5FD"
+                                        stroke-width="2" />
+                                    <polygon points="60,98 52,107 60,115 68,107" fill="#FBBF24" />
+                                    <circle cx="60" cy="58" r="28" fill="#FDE68A" stroke="#F59E0B" stroke-width="2.5" />
+                                    <path d="M33 52 C35 26, 85 26, 87 52 C74 44, 46 44, 33 52 Z" fill="#0F172A" />
+                                    <circle cx="50" cy="57" r="4" fill="#0F172A" />
+                                    <circle cx="70" cy="57" r="4" fill="#0F172A" />
+                                    <circle cx="51.2" cy="55.6" r="1.3" fill="#FFFFFF" />
+                                    <circle cx="71.2" cy="55.6" r="1.3" fill="#FFFFFF" />
+                                    <ellipse v-if="isHostSpeaking" cx="60" cy="70" rx="7" ry="5" fill="#BE123C"
+                                        class="host-mouth-talking" />
+                                    <path v-else d="M52 69 Q60 75 68 69" fill="none" stroke="#9F1239" stroke-width="2.5"
+                                        stroke-linecap="round" />
+                                </svg>
+                            </div>
+
+                            <div class="flex-1 min-w-0 pr-1 text-left space-y-1">
+                                <div class="flex items-center gap-1.5">
+                                    <span
+                                        class="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-sky-400 text-slate-950 uppercase tracking-wider">
+                                        ANFITRIÓN 2D
+                                    </span>
+                                    <span class="text-[10px] font-bold text-sky-300 truncate">
+                                        {{ isHostSpeaking ? 'Hablando...' : 'Guía de la sala' }}
+                                    </span>
+                                </div>
+                                <p
+                                    class="text-[11px] sm:text-xs font-semibold text-slate-100 leading-snug line-clamp-4">
+                                    {{ currentCircuitItem.text }}
+                                </p>
+                            </div>
+                        </div>
+
+                        <template v-else>
+                            <video ref="videoPlayerRef" :key="currentCircuitItem.ad.resolved_video_url"
+                                :src="currentCircuitItem.ad.resolved_video_url" autoplay :muted="isMuted" playsinline
+                                preload="metadata" @play="registerAdImpression(currentCircuitItem.ad)"
+                                @timeupdate="handleTimeUpdate" @ended="playNextCircuitItem" @error="playNextCircuitItem"
+                                class="w-full h-full object-contain bg-black"></video>
+                        </template>
 
                         <div
                             class="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/55 pointer-events-none">
@@ -921,19 +1104,30 @@ const tickerItems = computed(() => {
 
                         <div class="absolute top-0 inset-x-0 p-2 flex items-center justify-between gap-2 z-10">
                             <div class="flex items-center gap-1.5 min-w-0">
-                                <span
-                                    :class="['shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider', categoryBadge[currentAd.category]?.cls || 'bg-amber-400 text-slate-950']">
-                                    {{ categoryBadge[currentAd.category]?.label || 'PUBLICIDAD' }}
-                                </span>
-                                <span class="text-[11px] font-bold text-white truncate drop-shadow">
-                                    {{ currentAd.sponsor_name }}
-                                </span>
+                                <template v-if="currentCircuitItem.kind === 'ad'">
+                                    <span
+                                        :class="['shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider', categoryBadge[currentCircuitItem.ad.category]?.cls || 'bg-amber-400 text-slate-950']">
+                                        {{ categoryBadge[currentCircuitItem.ad.category]?.label || 'PUBLICIDAD' }}
+                                    </span>
+                                    <span class="text-[11px] font-bold text-white truncate drop-shadow">
+                                        {{ currentCircuitItem.ad.sponsor_name }}
+                                    </span>
+                                </template>
+                                <template v-else>
+                                    <span
+                                        class="shrink-0 text-[9px] font-black px-1.5 py-0.5 rounded-full bg-sky-400 text-slate-950 uppercase tracking-wider">
+                                        ANFITRIÓN 2D
+                                    </span>
+                                    <span class="text-[11px] font-bold text-white truncate drop-shadow">
+                                        {{ currentCircuitItem.title }}
+                                    </span>
+                                </template>
                             </div>
 
                             <div class="flex items-center gap-1 shrink-0">
-                                <span v-if="activeAds.length > 1"
+                                <span v-if="circuitItems.length > 1"
                                     class="text-[10px] font-mono text-white/90 bg-black/65 px-1.5 py-0.5 rounded border border-white/10">
-                                    {{ currentAdIndex + 1 }}/{{ activeAds.length }}
+                                    {{ currentAdIndex + 1 }}/{{ circuitItems.length }}
                                 </span>
                                 <button type="button" @click="toggleMute"
                                     class="px-2 py-0.5 rounded-lg bg-black/75 hover:bg-black text-white text-[10px] font-bold border border-white/20 transition">
@@ -945,13 +1139,20 @@ const tickerItems = computed(() => {
                         <div class="absolute bottom-0 inset-x-0 p-2 space-y-1 z-10">
                             <div class="flex items-end justify-between gap-2">
                                 <p class="text-[11px] sm:text-xs font-black text-white line-clamp-1 drop-shadow">
-                                    {{ currentAd.title }}
+                                    {{ currentCircuitItem.kind === 'ad' ? currentCircuitItem.ad.title :
+                                    currentCircuitItem.title }}
                                 </p>
 
-                                <a v-if="currentAd.cta_url" :href="currentAd.cta_url" target="_blank" rel="noopener"
-                                    @click="registerAdClick(currentAd)"
+                                <button v-if="currentCircuitItem.kind === 'host'" type="button"
+                                    @click="playNextCircuitItem"
+                                    class="shrink-0 px-2 py-0.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-sky-200 font-bold text-[10px] border border-sky-400/30 transition">
+                                    Siguiente →
+                                </button>
+
+                                <a v-else-if="currentCircuitItem.ad.cta_url" :href="currentCircuitItem.ad.cta_url"
+                                    target="_blank" rel="noopener" @click="registerAdClick(currentCircuitItem.ad)"
                                     class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] sm:text-xs shadow transition">
-                                    {{ currentAd.cta_label || 'Ver más' }} ↗
+                                    {{ currentCircuitItem.ad.cta_label || 'Ver más' }} ↗
                                 </a>
                             </div>
 
@@ -995,7 +1196,7 @@ const tickerItems = computed(() => {
                     <div class="flex items-center justify-between gap-2">
                         <div class="min-w-0">
                             <h3 class="text-sm font-bold text-white leading-tight">
-                                {{ isCourtesyRoom ? 'Sala de Espera · Acceso por Cortesía' : 'Mis Cartones y Estado de  Pago' }}
+                                {{ isCourtesyRoom ? 'Sala de Espera · Acceso por Cortesía' : 'Mis Cartones y Estado de Pago' }}
                             </h3>
                             <p v-if="!isCourtesyRoom" class="text-[11px] text-slate-400 truncate">
                                 1 cartón: <strong class="text-slate-200">{{ formatCOP(pricingTiers[1]) }}</strong> ·
@@ -1082,7 +1283,7 @@ const tickerItems = computed(() => {
                                             cartón(es)</p>
                                         <p v-if="!isCourtesyRoom" class="text-[11px] text-slate-400">Valor total: {{
                                             formatCOP(localPlayerSummary.total_amount)
-                                        }}</p>
+                                            }}</p>
                                         <p v-else class="text-[11px] text-emerald-400 font-semibold">
                                             Cortesía sin cobro
                                         </p>
@@ -1603,5 +1804,44 @@ const tickerItems = computed(() => {
 
 .marquee-track:hover {
     animation-play-state: paused;
+}
+
+@keyframes hostBob {
+
+    0%,
+    100% {
+        transform: translateY(0px);
+    }
+
+    50% {
+        transform: translateY(-4px);
+    }
+}
+
+@keyframes hostMouthTalk {
+
+    0%,
+    100% {
+        transform: scaleY(0.45);
+    }
+
+    50% {
+        transform: scaleY(1.15);
+    }
+}
+
+.host-idle {
+    transform-origin: center bottom;
+}
+
+.host-bob-active {
+    transform-origin: center bottom;
+    animation: hostBob 0.55s ease-in-out infinite;
+}
+
+.host-mouth-talking {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hostMouthTalk 0.22s ease-in-out infinite;
 }
 </style>
