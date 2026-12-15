@@ -468,7 +468,7 @@ let gameStartNoticeTimer = null;
 
 // --- Emoticones flotantes desplegados en fila (avisos de faltantes al final) ---
 const EMOJI_BASE_OPTIONS = [
-    { key: 'por fin una', emoji: '😰', label: 'por fin una!!' },
+    { key: 'por_fin_una', emoji: '😰', label: 'por fin una!!' },
     { key: 'apura', emoji: '😤', label: 'Rapido!!' },
     { key: 'caliente', emoji: '🔥', label: 'Caliente' },
     { key: 'suerte', emoji: '🍀', label: 'Suerte' },
@@ -503,11 +503,11 @@ const EMOJI_BASE_OPTIONS = [
 ];
 
 const MISSING_COUNTDOWN_OPTIONS = [
-    { key: 'faltan_5', emoji: '5️⃣', label: 'Faltan 5' },
-    { key: 'faltan_4', emoji: '4️⃣', label: 'Faltan 4' },
-    { key: 'faltan_3', emoji: '3️⃣', label: 'Faltan 3' },
-    { key: 'faltan_2', emoji: '2️⃣', label: 'Faltan 2' },
-    { key: 'faltan_1', emoji: '1️⃣', label: 'Falta 1' },
+    { key: 'faltan_5', emoji: '🖐️', label: 'Faltan 5' },
+    { key: 'faltan_4', emoji: '🖖', label: 'Faltan 4' },
+    { key: 'faltan_3', emoji: '👌', label: 'Faltan 3' },
+    { key: 'faltan_2', emoji: '✌️', label: 'Faltan 2' },
+    { key: 'faltan_1', emoji: '☝️', label: 'Falta 1' },
 ];
 
 // Todos desplegados en una sola fila: reacciones primero, avisos de faltantes al final
