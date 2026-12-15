@@ -599,17 +599,80 @@ const sendReaction = async (reactionKey) => {
     }
 };
 
+const hasValid25Mask = (mask) => Array.isArray(mask) && mask.length === 25;
+
 const activePatternDef = computed(() => {
     const rawKey = String(activePattern.value || 'full_house').trim();
     const normKey = rawKey.toLowerCase();
-    return (
-        patternsCatalog.value[rawKey] ||
-        patternsCatalog.value[normKey] || {
-            name: rawKey,
-            mask: Array(25).fill(1),
-        }
-    );
+    const catalog = patternsCatalog.value || {};
+
+    if (catalog[rawKey]) return catalog[rawKey];
+    if (catalog[normKey]) return catalog[normKey];
+
+    const matchedEntry = Object.entries(catalog).find(([k, v]) => {
+        const kNorm = String(k).toLowerCase();
+        const nNorm = String(v?.name || '').toLowerCase();
+        return kNorm === normKey || nNorm === normKey;
+    });
+    if (matchedEntry) return matchedEntry[1];
+
+    if (normKey.includes('superior') || normKey.includes('top') || normKey.includes('first_row')) {
+        const mask = Array(25).fill(0);
+        for (let c = 0; c < 5; c++) mask[c] = 1;
+        return { name: 'Línea Simple Superior', mask };
+    }
+
+    if (normKey.includes('inferior') || normKey.includes('bottom') || normKey.includes('last_row')) {
+        const mask = Array(25).fill(0);
+        for (let c = 0; c < 5; c++) mask[20 + c] = 1;
+        return { name: 'Línea Simple Inferior', mask };
+    }
+
+    return {
+        name: rawKey,
+        mask: Array(25).fill(1),
+    };
 });
+
+const getPatternMask75 = () => {
+    const def = activePatternDef.value || {};
+    const rawKey = String(activePattern.value || '').trim().toLowerCase();
+    const name = String(def.name || '').trim().toLowerCase();
+    const dynamic = String(def.dynamic || '').trim().toLowerCase();
+
+    if (hasValid25Mask(def.mask)) {
+        return def.mask.map((v) => Boolean(v));
+    }
+
+    const isTopLine =
+        rawKey.includes('superior') ||
+        rawKey.includes('top') ||
+        rawKey.includes('first_row') ||
+        name.includes('superior') ||
+        name.includes('primera fila');
+
+    if (isTopLine) {
+        return Array.from({ length: 25 }, (_, idx) => Math.floor(idx / 5) === 0);
+    }
+
+    const isBottomLine =
+        rawKey.includes('inferior') ||
+        rawKey.includes('bottom') ||
+        rawKey.includes('last_row') ||
+        name.includes('inferior') ||
+        name.includes('ultima fila') ||
+        name.includes('última fila');
+
+    if (isBottomLine) {
+        return Array.from({ length: 25 }, (_, idx) => Math.floor(idx / 5) === 4);
+    }
+
+    if (dynamic === 'line' || dynamic === 'double_line' || rawKey.includes('double')) {
+        return null;
+    }
+
+    return Array(25).fill(true);
+};
 
 const MUTE_STORAGE_KEY = 'balotix_live_room_muted';
 const VOICE_STORAGE_KEY = `balotix_live_voice_${props.room.code}`;
@@ -683,6 +746,38 @@ const clearMarksStorage = (roundNum = currentRound.value) => {
     } catch {
         // Ignorar errores al limpiar clave
     }
+};
+
+const sanitizeMarksAgainstActivePattern = (marksObj) => {
+    if (Number(props.room.ball_type) === 90) return marksObj || {};
+    const mask = getPatternMask75();
+    if (!Array.isArray(mask) || mask.length !== 25) return marksObj || {};
+    if (!Array.isArray(localCards.value) || localCards.value.length === 0) return marksObj || {};
+
+    const allowedKeys = new Set();
+    for (const card of localCards.value) {
+        if (!Array.isArray(card.grid)) continue;
+        for (let rIdx = 0; rIdx < card.grid.length; rIdx++) {
+            const row = card.grid[rIdx] || [];
+            for (let cIdx = 0; cIdx < row.length; cIdx++) {
+                if (!mask[rIdx * 5 + cIdx]) continue;
+                const cell = row[cIdx];
+                if (cell === 'FREE' || cell === null || cell === undefined || cell === '') continue;
+                const num = Number(cell);
+                if (!Number.isNaN(num)) {
+                    allowedKeys.add(`${card.id}_${num}`);
+                }
+            }
+        }
+    }
+
+    const cleaned = {};
+    for (const [k, v] of Object.entries(marksObj || {})) {
+        if (v && allowedKeys.has(k)) {
+            cleaned[k] = true;
+        }
+    }
+    return cleaned;
 };
 
 const manualMarks = ref(loadSavedMarks(currentRound.value));
@@ -1072,9 +1167,26 @@ watch(
     { deep: true }
 );
 
+watch(
+    [activePattern, localCards],
+    () => {
+        if (maxBalls.value === 90) return;
+        const cleaned = sanitizeMarksAgainstActivePattern(manualMarks.value);
+        if (Object.keys(cleaned).length !== Object.keys(manualMarks.value || {}).length) {
+            manualMarks.value = cleaned;
+        }
+    },
+    { immediate: true }
+);
+
 const isCellInActivePattern = (rIdx, cIdx) => {
     if (maxBalls.value === 90) {
         return true;
+    }
+
+    const mask = getPatternMask75();
+    if (Array.isArray(mask) && mask.length === 25) {
+        return Boolean(mask[rIdx * 5 + cIdx]);
     }
 
     const def = activePatternDef.value || {};
@@ -1085,9 +1197,7 @@ const isCellInActivePattern = (rIdx, cIdx) => {
         return true;
     }
 
-    const mask = Array.isArray(def.mask) && def.mask.length === 25 ? def.mask : Array(25).fill(1);
-    const flatIdx = rIdx * 5 + cIdx;
-    return Boolean(mask[flatIdx]);
+    return true;
 };
 
 const isBallDrawnForCell = (cell) => {
@@ -1305,7 +1415,22 @@ const getRemainingCellsCount = (card) => {
         return minMissing === Infinity ? 0 : minMissing;
     }
 
-    const def = activePatternDef.value;
+    const def = activePatternDef.value || {};
+    const mask = getPatternMask75();
+
+    if (Array.isArray(mask) && mask.length === 25) {
+        let missing = 0;
+        for (let idx = 0; idx < 25; idx++) {
+            if (mask[idx]) {
+                const r = Math.floor(idx / 5);
+                const c = idx % 5;
+                if (!isMarked(grid[r]?.[c])) {
+                    missing++;
+                }
+            }
+        }
+        return missing;
+    }
 
     if (def.dynamic === 'line') {
         let minMissing = Infinity;
@@ -1344,15 +1469,12 @@ const getRemainingCellsCount = (card) => {
         return (rowCounts[0] ?? 0) + (rowCounts[1] ?? 0);
     }
 
-    const mask = def.mask || Array(25).fill(1);
     let missing = 0;
     for (let idx = 0; idx < 25; idx++) {
-        if (mask[idx]) {
-            const r = Math.floor(idx / 5);
-            const c = idx % 5;
-            if (!isMarked(grid[r]?.[c])) {
-                missing++;
-            }
+        const r = Math.floor(idx / 5);
+        const c = idx % 5;
+        if (!isMarked(grid[r]?.[c])) {
+            missing++;
         }
     }
 
@@ -1541,7 +1663,7 @@ onMounted(() => {
     if (typeof window !== 'undefined' && activePhone) {
         window.localStorage.setItem(PHONE_STORAGE_KEY, activePhone);
     }
-    manualMarks.value = loadSavedMarks(currentRound.value);
+    manualMarks.value = sanitizeMarksAgainstActivePattern(loadSavedMarks(currentRound.value));
     resetRoundClock();
     ensureDefaultMixGenre();
 
@@ -1927,7 +2049,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                            }}s</strong>.
+                                }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"
