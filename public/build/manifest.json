@@ -1,42 +1,42 @@
 {
-  "_AuthenticatedLayout-CKsciKTL.js": {
-    "file": "assets/AuthenticatedLayout-CKsciKTL.js",
+  "_AuthenticatedLayout-i3P4sXSd.js": {
+    "file": "assets/AuthenticatedLayout-i3P4sXSd.js",
     "name": "AuthenticatedLayout",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_BingoConfiguratorModal-fIq4PdQp.js": {
-    "file": "assets/BingoConfiguratorModal-fIq4PdQp.js",
+  "_BingoConfiguratorModal-rVjYsBye.js": {
+    "file": "assets/BingoConfiguratorModal-rVjYsBye.js",
     "name": "BingoConfiguratorModal",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_GuestLayout-B7KrQFZl.js": {
-    "file": "assets/GuestLayout-B7KrQFZl.js",
+  "_GuestLayout-u53rnD8z.js": {
+    "file": "assets/GuestLayout-u53rnD8z.js",
     "name": "GuestLayout",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_InputError-BNgWIYVQ.js": {
-    "file": "assets/InputError-BNgWIYVQ.js",
+  "_InputError-By0Yd8qM.js": {
+    "file": "assets/InputError-By0Yd8qM.js",
     "name": "InputError",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_PrimaryButton-pQd9ZnjL.js": {
-    "file": "assets/PrimaryButton-pQd9ZnjL.js",
+  "_PrimaryButton-Bh8NL_EU.js": {
+    "file": "assets/PrimaryButton-Bh8NL_EU.js",
     "name": "PrimaryButton",
     "imports": [
       "resources/js/app.js",
       "__plugin-vue_export-helper-BDNMzG2s.js"
     ]
   },
-  "_TextInput-ApHy5qC-.js": {
-    "file": "assets/TextInput-ApHy5qC-.js",
+  "_TextInput-BnYw8CWf.js": {
+    "file": "assets/TextInput-BnYw8CWf.js",
     "name": "TextInput",
     "imports": [
       "resources/js/app.js"
@@ -46,15 +46,15 @@
     "file": "assets/_plugin-vue_export-helper-BDNMzG2s.js",
     "name": "_plugin-vue_export-helper"
   },
-  "_sweetalert2.all-Df56ps5c.js": {
-    "file": "assets/sweetalert2.all-Df56ps5c.js",
+  "_sweetalert2.all-CHlX7RG7.js": {
+    "file": "assets/sweetalert2.all-CHlX7RG7.js",
     "name": "sweetalert2.all",
     "imports": [
       "resources/js/app.js"
     ]
   },
-  "_useBingoAudio-CcpVpsDI.js": {
-    "file": "assets/useBingoAudio-CcpVpsDI.js",
+  "_useBingoAudio-D2U7v1-6.js": {
+    "file": "assets/useBingoAudio-D2U7v1-6.js",
     "name": "useBingoAudio",
     "imports": [
       "resources/js/app.js"
@@ -88,6 +88,37 @@
       "assets/Lastima de tanto amor  - Sergio Vargas-BFLtTi3w.mp3",
       "assets/Si Algún Dia La Ves  - Sergio Vargas-DuurNnmy.mp3",
       "assets/TRECE AÑOS - WILFRIDO VARGAS-DzdwF4DS.mp3",
+      "assets/Amante Bandido Miguel Bosé-MGroPo-r.mp3",
+      "assets/Amor Eterno Rocío Dúrcal-2Q74HaXc.mp3",
+      "assets/Amor de hombre Mocedades-rytYQX8U.mp3",
+      "assets/Corazón Contento-CwVLS3co.mp3",
+      "assets/Cómo Te Extraño Mi Amor-DF8Q3qxy.mp3",
+      "assets/Dueño de Ti_ Dueño de Que_ Dueño de Nada-Bytf__jm.mp3",
+      "assets/EL TRISTE José José-DK2BapC_.mp3",
+      "assets/Eclipse Total Del Amor-IYzpmOi8.mp3",
+      "assets/Esta Cobardía-BfIHqHOO.mp3",
+      "assets/Fuiste Mía un Verano-je2B9GaR.mp3",
+      "assets/Hasta Que Te Conocí Juan Gabriel-BjB5qIUj.mp3",
+      "assets/Juntos Paloma San Basilio-D5umnMZY.mp3",
+      "assets/LA NAVE DEL OLVIDO José José-DJvYURql.mp3",
+      "assets/LIBRE NINO BRAVO-9VIVTBcK.mp3",
+      "assets/La Estrella de David-DvPOzZqM.mp3",
+      "assets/La Vida Sigue Igual Sandro-DnBgIWUg.mp3",
+      "assets/Maldita Primavera-DOInTO5V.mp3",
+      "assets/Me llamas Jose Luis Perales-_onldE7_.mp3",
+      "assets/Muchachita-DAeZ5Bkj.mp3",
+      "assets/Olvídame y Pega la Vuelta-Cm1Vn-UU.mp3",
+      "assets/Pequeña y Fragil-BCWwuUjX.mp3",
+      "assets/Pobre gorrion VICKY DE COLOMBIA-qsemvYL6.mp3",
+      "assets/Porque te vas-CACk5StF.mp3",
+      "assets/Quiero Dormir Cansado-CKO6MGW7.mp3",
+      "assets/Qué pasará mañana？-CFacjksP.mp3",
+      "assets/Sera Porque Te Amo-Di6qz-JQ.mp3",
+      "assets/Todo se derrumbó dentro de mi Emmanuel-CFZltJjg.mp3",
+      "assets/Un Beso Y Una Flor (Remastered 2016)-C9Kob_34.mp3",
+      "assets/Vivir Así Es Morir de Amor Camilo Sesto-BeKOtHB3.mp3",
+      "assets/Vuelvo A vivir_ Vuelvo A Cantar-BNNmrFKB.mp3",
+      "assets/Él Me Mintió Amanda Miguel-BlnT7nDF.mp3",
       "assets/A La Antigüita - Calibre 50-CsLROpWd.mp3",
       "assets/Agradecido Con El De Arriba - Traviesos De La Sierra Letra-BkYZUqQB.mp3",
       "assets/Aventurero - Yeison Jiménez (Video Oficial)-DpWH7azN.mp3",
@@ -107,6 +138,34 @@
       "assets/Te Parece Poco- Pipe Bueno-BoFo1fpS.mp3",
       "assets/Tú - Carin Leon-BaID2V2S.mp3",
       "assets/YA ME CANSE - ALZATE - (VIDEO OFICIAL)-dIN7jytX.mp3",
+      "assets/Atrévete-Te-Te-TTMabQGl.mp3",
+      "assets/Danza Kuduro Don Omar-BMY4DGmC.mp3",
+      "assets/Dile Don Omar-CrAcX369.mp3",
+      "assets/Dónde Estás KHEA-ZLpuUt9K.mp3",
+      "assets/GATA ONLY Floy y Menor-BKDD9IjA.mp3",
+      "assets/Gasolina Daddy Yankee-Bfj-MM8p.mp3",
+      "assets/Hey Mor Ozuna_ Feid-tJEXmF7h.mp3",
+      "assets/LA CANCIÓN J BALVIN x BAD BUNNY-mbkHJFBP.mp3",
+      "assets/LA PLENA Beéle-BAzjtF7d.mp3",
+      "assets/La Bachata Manuel Turizo-CkDuR1XS.mp3",
+      "assets/La Chica 10-CYuwXea4.mp3",
+      "assets/Noche De Entierro-Bham8Pj9.mp3",
+      "assets/Normal Feid-rVK-N-YU.mp3",
+      "assets/Pa Que Retozen-BtDf4PjX.mp3",
+      "assets/Perro Negro  Bad Bunny-BCF8w4QH.mp3",
+      "assets/QLONA KAROL G_-CFA3RJNU.mp3",
+      "assets/Quevedo - Columbia-D_kJReX5.mp3",
+      "assets/RX Don Omar-DA4fGuCi.mp3",
+      "assets/Rakata-B0Iu7mYL.mp3",
+      "assets/Rauw Alejandro - DILUVIO-BWN82T3c.mp3",
+      "assets/Rvssian - Santa (Lyrics) Feat. Rauw Alejandro _ Ayra Star-BSfdpgJ2.mp3",
+      "assets/Salió El Sol Don Omar-Bcs_x5Hs.mp3",
+      "assets/Sexy Movimiento Wisin _ Yandel-Cjq91-Fr.mp3",
+      "assets/Si Antes Te Hubiera Conocido KAROL G-BJLeEtEm.mp3",
+      "assets/TQG KAROL G_ Shakira-Cko1pZiE.mp3",
+      "assets/Tití Me Preguntó Bad Bunny-DEssEQDH.mp3",
+      "assets/Yo Voy  Daddy Yankee-e80AMBoA.mp3",
+      "assets/cinco Letras Alexis _ Fido-CrxQf1j1.mp3",
       "assets/Back In Black AC-DC-BA7mEJuy.mp3",
       "assets/Creep Radiohead-CsW9Z5tO.mp3",
       "assets/Creep Stone Temple Pilots-CsUMMuXt.mp3",
@@ -310,6 +369,130 @@
     "file": "assets/TRECE AÑOS - WILFRIDO VARGAS-DzdwF4DS.mp3",
     "src": "public/audio/bingo/bgm/merengue/TRECE AÑOS - WILFRIDO VARGAS.mp3"
   },
+  "public/audio/bingo/bgm/plancha/Amante Bandido Miguel Bosé.mp3": {
+    "file": "assets/Amante Bandido Miguel Bosé-MGroPo-r.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Amante Bandido Miguel Bosé.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Amor Eterno Rocío Dúrcal.mp3": {
+    "file": "assets/Amor Eterno Rocío Dúrcal-2Q74HaXc.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Amor Eterno Rocío Dúrcal.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Amor de hombre Mocedades.mp3": {
+    "file": "assets/Amor de hombre Mocedades-rytYQX8U.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Amor de hombre Mocedades.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Corazón Contento.mp3": {
+    "file": "assets/Corazón Contento-CwVLS3co.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Corazón Contento.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Cómo Te Extraño Mi Amor.mp3": {
+    "file": "assets/Cómo Te Extraño Mi Amor-DF8Q3qxy.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Cómo Te Extraño Mi Amor.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Dueño de Ti, Dueño de Que, Dueño de Nada.mp3": {
+    "file": "assets/Dueño de Ti_ Dueño de Que_ Dueño de Nada-Bytf__jm.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Dueño de Ti, Dueño de Que, Dueño de Nada.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/EL TRISTE José José.mp3": {
+    "file": "assets/EL TRISTE José José-DK2BapC_.mp3",
+    "src": "public/audio/bingo/bgm/plancha/EL TRISTE José José.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Eclipse Total Del Amor.mp3": {
+    "file": "assets/Eclipse Total Del Amor-IYzpmOi8.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Eclipse Total Del Amor.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Esta Cobardía.mp3": {
+    "file": "assets/Esta Cobardía-BfIHqHOO.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Esta Cobardía.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Fuiste Mía un Verano.mp3": {
+    "file": "assets/Fuiste Mía un Verano-je2B9GaR.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Fuiste Mía un Verano.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Hasta Que Te Conocí Juan Gabriel.mp3": {
+    "file": "assets/Hasta Que Te Conocí Juan Gabriel-BjB5qIUj.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Hasta Que Te Conocí Juan Gabriel.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Juntos Paloma San Basilio.mp3": {
+    "file": "assets/Juntos Paloma San Basilio-D5umnMZY.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Juntos Paloma San Basilio.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/LA NAVE DEL OLVIDO José José.mp3": {
+    "file": "assets/LA NAVE DEL OLVIDO José José-DJvYURql.mp3",
+    "src": "public/audio/bingo/bgm/plancha/LA NAVE DEL OLVIDO José José.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/LIBRE NINO BRAVO.mp3": {
+    "file": "assets/LIBRE NINO BRAVO-9VIVTBcK.mp3",
+    "src": "public/audio/bingo/bgm/plancha/LIBRE NINO BRAVO.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/La Estrella de David.mp3": {
+    "file": "assets/La Estrella de David-DvPOzZqM.mp3",
+    "src": "public/audio/bingo/bgm/plancha/La Estrella de David.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/La Vida Sigue Igual Sandro.mp3": {
+    "file": "assets/La Vida Sigue Igual Sandro-DnBgIWUg.mp3",
+    "src": "public/audio/bingo/bgm/plancha/La Vida Sigue Igual Sandro.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Maldita Primavera.mp3": {
+    "file": "assets/Maldita Primavera-DOInTO5V.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Maldita Primavera.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Me llamas Jose Luis Perales.mp3": {
+    "file": "assets/Me llamas Jose Luis Perales-_onldE7_.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Me llamas Jose Luis Perales.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Muchachita.mp3": {
+    "file": "assets/Muchachita-DAeZ5Bkj.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Muchachita.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Olvídame y Pega la Vuelta.mp3": {
+    "file": "assets/Olvídame y Pega la Vuelta-Cm1Vn-UU.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Olvídame y Pega la Vuelta.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Pequeña y Fragil.mp3": {
+    "file": "assets/Pequeña y Fragil-BCWwuUjX.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Pequeña y Fragil.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Pobre gorrion VICKY DE COLOMBIA.mp3": {
+    "file": "assets/Pobre gorrion VICKY DE COLOMBIA-qsemvYL6.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Pobre gorrion VICKY DE COLOMBIA.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Porque te vas.mp3": {
+    "file": "assets/Porque te vas-CACk5StF.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Porque te vas.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Quiero Dormir Cansado.mp3": {
+    "file": "assets/Quiero Dormir Cansado-CKO6MGW7.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Quiero Dormir Cansado.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Qué pasará mañana？.mp3": {
+    "file": "assets/Qué pasará mañana？-CFacjksP.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Qué pasará mañana？.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Sera Porque Te Amo.mp3": {
+    "file": "assets/Sera Porque Te Amo-Di6qz-JQ.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Sera Porque Te Amo.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Todo se derrumbó dentro de mi Emmanuel.mp3": {
+    "file": "assets/Todo se derrumbó dentro de mi Emmanuel-CFZltJjg.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Todo se derrumbó dentro de mi Emmanuel.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Un Beso Y Una Flor (Remastered 2016).mp3": {
+    "file": "assets/Un Beso Y Una Flor (Remastered 2016)-C9Kob_34.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Un Beso Y Una Flor (Remastered 2016).mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Vivir Así Es Morir de Amor Camilo Sesto.mp3": {
+    "file": "assets/Vivir Así Es Morir de Amor Camilo Sesto-BeKOtHB3.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Vivir Así Es Morir de Amor Camilo Sesto.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Vuelvo A vivir, Vuelvo A Cantar.mp3": {
+    "file": "assets/Vuelvo A vivir_ Vuelvo A Cantar-BNNmrFKB.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Vuelvo A vivir, Vuelvo A Cantar.mp3"
+  },
+  "public/audio/bingo/bgm/plancha/Él Me Mintió Amanda Miguel.mp3": {
+    "file": "assets/Él Me Mintió Amanda Miguel-BlnT7nDF.mp3",
+    "src": "public/audio/bingo/bgm/plancha/Él Me Mintió Amanda Miguel.mp3"
+  },
   "public/audio/bingo/bgm/popular y regional/A La Antigüita - Calibre 50.mp3": {
     "file": "assets/A La Antigüita - Calibre 50-CsLROpWd.mp3",
     "src": "public/audio/bingo/bgm/popular y regional/A La Antigüita - Calibre 50.mp3"
@@ -385,6 +568,118 @@
   "public/audio/bingo/bgm/popular y regional/YA ME CANSE - ALZATE - (VIDEO OFICIAL).mp3": {
     "file": "assets/YA ME CANSE - ALZATE - (VIDEO OFICIAL)-dIN7jytX.mp3",
     "src": "public/audio/bingo/bgm/popular y regional/YA ME CANSE - ALZATE - (VIDEO OFICIAL).mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Atrévete-Te-Te.mp3": {
+    "file": "assets/Atrévete-Te-Te-TTMabQGl.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Atrévete-Te-Te.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Danza Kuduro Don Omar.mp3": {
+    "file": "assets/Danza Kuduro Don Omar-BMY4DGmC.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Danza Kuduro Don Omar.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Dile Don Omar.mp3": {
+    "file": "assets/Dile Don Omar-CrAcX369.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Dile Don Omar.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Dónde Estás KHEA.mp3": {
+    "file": "assets/Dónde Estás KHEA-ZLpuUt9K.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Dónde Estás KHEA.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/GATA ONLY Floy y Menor.mp3": {
+    "file": "assets/GATA ONLY Floy y Menor-BKDD9IjA.mp3",
+    "src": "public/audio/bingo/bgm/regueton/GATA ONLY Floy y Menor.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Gasolina Daddy Yankee.mp3": {
+    "file": "assets/Gasolina Daddy Yankee-Bfj-MM8p.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Gasolina Daddy Yankee.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Hey Mor Ozuna, Feid.mp3": {
+    "file": "assets/Hey Mor Ozuna_ Feid-tJEXmF7h.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Hey Mor Ozuna, Feid.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/LA CANCIÓN J BALVIN x BAD BUNNY.mp3": {
+    "file": "assets/LA CANCIÓN J BALVIN x BAD BUNNY-mbkHJFBP.mp3",
+    "src": "public/audio/bingo/bgm/regueton/LA CANCIÓN J BALVIN x BAD BUNNY.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/LA PLENA Beéle.mp3": {
+    "file": "assets/LA PLENA Beéle-BAzjtF7d.mp3",
+    "src": "public/audio/bingo/bgm/regueton/LA PLENA Beéle.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/La Bachata Manuel Turizo.mp3": {
+    "file": "assets/La Bachata Manuel Turizo-CkDuR1XS.mp3",
+    "src": "public/audio/bingo/bgm/regueton/La Bachata Manuel Turizo.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/La Chica 10.mp3": {
+    "file": "assets/La Chica 10-CYuwXea4.mp3",
+    "src": "public/audio/bingo/bgm/regueton/La Chica 10.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Noche De Entierro.mp3": {
+    "file": "assets/Noche De Entierro-Bham8Pj9.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Noche De Entierro.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Normal Feid.mp3": {
+    "file": "assets/Normal Feid-rVK-N-YU.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Normal Feid.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Pa Que Retozen.mp3": {
+    "file": "assets/Pa Que Retozen-BtDf4PjX.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Pa Que Retozen.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Perro Negro  Bad Bunny.mp3": {
+    "file": "assets/Perro Negro  Bad Bunny-BCF8w4QH.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Perro Negro  Bad Bunny.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/QLONA KAROL G,.mp3": {
+    "file": "assets/QLONA KAROL G_-CFA3RJNU.mp3",
+    "src": "public/audio/bingo/bgm/regueton/QLONA KAROL G,.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Quevedo - Columbia.mp3": {
+    "file": "assets/Quevedo - Columbia-D_kJReX5.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Quevedo - Columbia.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/RX Don Omar.mp3": {
+    "file": "assets/RX Don Omar-DA4fGuCi.mp3",
+    "src": "public/audio/bingo/bgm/regueton/RX Don Omar.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Rakata.mp3": {
+    "file": "assets/Rakata-B0Iu7mYL.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Rakata.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Rauw Alejandro - DILUVIO.mp3": {
+    "file": "assets/Rauw Alejandro - DILUVIO-BWN82T3c.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Rauw Alejandro - DILUVIO.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Rvssian - Santa (Lyrics) Feat. Rauw Alejandro & Ayra Star.mp3": {
+    "file": "assets/Rvssian - Santa (Lyrics) Feat. Rauw Alejandro _ Ayra Star-BSfdpgJ2.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Rvssian - Santa (Lyrics) Feat. Rauw Alejandro & Ayra Star.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Salió El Sol Don Omar.mp3": {
+    "file": "assets/Salió El Sol Don Omar-Bcs_x5Hs.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Salió El Sol Don Omar.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Sexy Movimiento Wisin & Yandel.mp3": {
+    "file": "assets/Sexy Movimiento Wisin _ Yandel-Cjq91-Fr.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Sexy Movimiento Wisin & Yandel.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Si Antes Te Hubiera Conocido KAROL G.mp3": {
+    "file": "assets/Si Antes Te Hubiera Conocido KAROL G-BJLeEtEm.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Si Antes Te Hubiera Conocido KAROL G.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/TQG KAROL G, Shakira.mp3": {
+    "file": "assets/TQG KAROL G_ Shakira-Cko1pZiE.mp3",
+    "src": "public/audio/bingo/bgm/regueton/TQG KAROL G, Shakira.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Tití Me Preguntó Bad Bunny.mp3": {
+    "file": "assets/Tití Me Preguntó Bad Bunny-DEssEQDH.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Tití Me Preguntó Bad Bunny.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/Yo Voy  Daddy Yankee.mp3": {
+    "file": "assets/Yo Voy  Daddy Yankee-e80AMBoA.mp3",
+    "src": "public/audio/bingo/bgm/regueton/Yo Voy  Daddy Yankee.mp3"
+  },
+  "public/audio/bingo/bgm/regueton/cinco Letras Alexis & Fido.mp3": {
+    "file": "assets/cinco Letras Alexis _ Fido-CrxQf1j1.mp3",
+    "src": "public/audio/bingo/bgm/regueton/cinco Letras Alexis & Fido.mp3"
   },
   "public/audio/bingo/bgm/rock en español/A rodar mi vida.mp3": {
     "file": "assets/A rodar mi vida-CElrkwsN.mp3",
@@ -743,27 +1038,27 @@
     "src": "public/audio/bingo/bgm/vallenato/Vendaval.mp3"
   },
   "resources/js/Pages/Admin/Avales/Index.vue": {
-    "file": "assets/Index-BblDbgcP.js",
+    "file": "assets/Index-BrSj5YTb.js",
     "name": "Index",
     "src": "resources/js/Pages/Admin/Avales/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js"
+      "_AuthenticatedLayout-i3P4sXSd.js"
     ]
   },
   "resources/js/Pages/Admin/Legal/Index.vue": {
-    "file": "assets/Index-MK1krMfU.js",
+    "file": "assets/Index-qMpAeKI0.js",
     "name": "Index",
     "src": "resources/js/Pages/Admin/Legal/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js"
+      "_AuthenticatedLayout-i3P4sXSd.js"
     ]
   },
   "resources/js/Pages/Admin/Legal/View.vue": {
-    "file": "assets/View-Hjz2upFM.js",
+    "file": "assets/View-CIkeOC0x.js",
     "name": "View",
     "src": "resources/js/Pages/Admin/Legal/View.vue",
     "isDynamicEntry": true,
@@ -772,83 +1067,83 @@
     ]
   },
   "resources/js/Pages/Admin/Roles/Index.vue": {
-    "file": "assets/Index-CYXbI5SG.js",
+    "file": "assets/Index-IxxW6WP6.js",
     "name": "Index",
     "src": "resources/js/Pages/Admin/Roles/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js"
+      "_AuthenticatedLayout-i3P4sXSd.js"
     ]
   },
   "resources/js/Pages/Admin/Settings/Index.vue": {
-    "file": "assets/Index-BLkwNmXm.js",
+    "file": "assets/Index-EFs4ltRV.js",
     "name": "Index",
     "src": "resources/js/Pages/Admin/Settings/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js"
+      "_AuthenticatedLayout-i3P4sXSd.js"
     ]
   },
   "resources/js/Pages/Admin/Users/Index.vue": {
-    "file": "assets/Index-AYmldR7t.js",
+    "file": "assets/Index-BjEi9-3g.js",
     "name": "Index",
     "src": "resources/js/Pages/Admin/Users/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js"
+      "_AuthenticatedLayout-i3P4sXSd.js"
     ]
   },
   "resources/js/Pages/Auth/ConfirmPassword.vue": {
-    "file": "assets/ConfirmPassword-oACg0VX0.js",
+    "file": "assets/ConfirmPassword-CZWbsp5B.js",
     "name": "ConfirmPassword",
     "src": "resources/js/Pages/Auth/ConfirmPassword.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-B7KrQFZl.js",
-      "_InputError-BNgWIYVQ.js",
-      "_TextInput-ApHy5qC-.js",
-      "_PrimaryButton-pQd9ZnjL.js"
+      "_GuestLayout-u53rnD8z.js",
+      "_InputError-By0Yd8qM.js",
+      "_TextInput-BnYw8CWf.js",
+      "_PrimaryButton-Bh8NL_EU.js"
     ]
   },
   "resources/js/Pages/Auth/ForgotPassword.vue": {
-    "file": "assets/ForgotPassword-DWt2OKC7.js",
+    "file": "assets/ForgotPassword-Doj_gyxG.js",
     "name": "ForgotPassword",
     "src": "resources/js/Pages/Auth/ForgotPassword.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-B7KrQFZl.js",
-      "_InputError-BNgWIYVQ.js",
-      "_TextInput-ApHy5qC-.js",
-      "_PrimaryButton-pQd9ZnjL.js"
+      "_GuestLayout-u53rnD8z.js",
+      "_InputError-By0Yd8qM.js",
+      "_TextInput-BnYw8CWf.js",
+      "_PrimaryButton-Bh8NL_EU.js"
     ]
   },
   "resources/js/Pages/Auth/Login.vue": {
-    "file": "assets/Login-DVFSKUgH.js",
+    "file": "assets/Login-C42BXBG8.js",
     "name": "Login",
     "src": "resources/js/Pages/Auth/Login.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-B7KrQFZl.js",
-      "_InputError-BNgWIYVQ.js"
+      "_GuestLayout-u53rnD8z.js",
+      "_InputError-By0Yd8qM.js"
     ]
   },
   "resources/js/Pages/Auth/Register.vue": {
-    "file": "assets/Register-Bq0v6E6N.js",
+    "file": "assets/Register-DkGpA374.js",
     "name": "Register",
     "src": "resources/js/Pages/Auth/Register.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-B7KrQFZl.js",
-      "_InputError-BNgWIYVQ.js",
-      "_TextInput-ApHy5qC-.js",
-      "_PrimaryButton-pQd9ZnjL.js",
+      "_GuestLayout-u53rnD8z.js",
+      "_InputError-By0Yd8qM.js",
+      "_TextInput-BnYw8CWf.js",
+      "_PrimaryButton-Bh8NL_EU.js",
       "__plugin-vue_export-helper-BDNMzG2s.js"
     ],
     "css": [
@@ -856,196 +1151,196 @@
     ]
   },
   "resources/js/Pages/Auth/ResetPassword.vue": {
-    "file": "assets/ResetPassword-BtG1Uhmp.js",
+    "file": "assets/ResetPassword-D90Eq0DH.js",
     "name": "ResetPassword",
     "src": "resources/js/Pages/Auth/ResetPassword.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-B7KrQFZl.js",
-      "_InputError-BNgWIYVQ.js",
-      "_TextInput-ApHy5qC-.js",
-      "_PrimaryButton-pQd9ZnjL.js"
+      "_GuestLayout-u53rnD8z.js",
+      "_InputError-By0Yd8qM.js",
+      "_TextInput-BnYw8CWf.js",
+      "_PrimaryButton-Bh8NL_EU.js"
     ]
   },
   "resources/js/Pages/Auth/VerifyEmail.vue": {
-    "file": "assets/VerifyEmail-BmlOAy1H.js",
+    "file": "assets/VerifyEmail-Bf53Iy14.js",
     "name": "VerifyEmail",
     "src": "resources/js/Pages/Auth/VerifyEmail.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_GuestLayout-B7KrQFZl.js",
-      "_PrimaryButton-pQd9ZnjL.js"
+      "_GuestLayout-u53rnD8z.js",
+      "_PrimaryButton-Bh8NL_EU.js"
     ]
   },
   "resources/js/Pages/Bingo/CroupierPanel.vue": {
-    "file": "assets/CroupierPanel-B6Pwj_x0.js",
+    "file": "assets/CroupierPanel-ucX16VBp.js",
     "name": "CroupierPanel",
     "src": "resources/js/Pages/Bingo/CroupierPanel.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_useBingoAudio-CcpVpsDI.js",
-      "_sweetalert2.all-Df56ps5c.js"
+      "_useBingoAudio-D2U7v1-6.js",
+      "_sweetalert2.all-CHlX7RG7.js"
     ]
   },
   "resources/js/Pages/Bingo/LiveRoomPlay.vue": {
-    "file": "assets/LiveRoomPlay-By3xNO3f.js",
+    "file": "assets/LiveRoomPlay-CX5NINHJ.js",
     "name": "LiveRoomPlay",
     "src": "resources/js/Pages/Bingo/LiveRoomPlay.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_useBingoAudio-CcpVpsDI.js",
-      "_sweetalert2.all-Df56ps5c.js",
+      "_useBingoAudio-D2U7v1-6.js",
+      "_sweetalert2.all-CHlX7RG7.js",
       "__plugin-vue_export-helper-BDNMzG2s.js"
     ],
     "css": [
-      "assets/LiveRoomPlay-DBZiwnea.css"
+      "assets/LiveRoomPlay-CHQfrykQ.css"
     ]
   },
   "resources/js/Pages/Bingo/PublicRoomEntry.vue": {
-    "file": "assets/PublicRoomEntry-xLX1XLG1.js",
+    "file": "assets/PublicRoomEntry-DxoXsDZx.js",
     "name": "PublicRoomEntry",
     "src": "resources/js/Pages/Bingo/PublicRoomEntry.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_sweetalert2.all-Df56ps5c.js",
+      "_sweetalert2.all-CHlX7RG7.js",
       "__plugin-vue_export-helper-BDNMzG2s.js"
     ],
     "css": [
-      "assets/PublicRoomEntry-BDWLURnD.css"
+      "assets/PublicRoomEntry-YG9W6ik7.css"
     ]
   },
   "resources/js/Pages/Dashboard.vue": {
-    "file": "assets/Dashboard-C94J-lnd.js",
+    "file": "assets/Dashboard-Bcn8RjAE.js",
     "name": "Dashboard",
     "src": "resources/js/Pages/Dashboard.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js",
-      "_BingoConfiguratorModal-fIq4PdQp.js",
-      "_sweetalert2.all-Df56ps5c.js"
+      "_AuthenticatedLayout-i3P4sXSd.js",
+      "_BingoConfiguratorModal-rVjYsBye.js",
+      "_sweetalert2.all-CHlX7RG7.js"
     ]
   },
   "resources/js/Pages/Pqr/Index.vue": {
-    "file": "assets/Index-BbjHhOQd.js",
+    "file": "assets/Index-BBqOgrr_.js",
     "name": "Index",
     "src": "resources/js/Pages/Pqr/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js"
+      "_AuthenticatedLayout-i3P4sXSd.js"
     ]
   },
   "resources/js/Pages/Profile/Edit.vue": {
-    "file": "assets/Edit-zIbZB-si.js",
+    "file": "assets/Edit-C_TsKDcr.js",
     "name": "Edit",
     "src": "resources/js/Pages/Profile/Edit.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js",
+      "_AuthenticatedLayout-i3P4sXSd.js",
       "resources/js/Pages/Profile/Partials/DeleteUserForm.vue",
       "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue",
       "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue"
     ]
   },
   "resources/js/Pages/Profile/Partials/DeleteUserForm.vue": {
-    "file": "assets/DeleteUserForm-C1m0ZsJM.js",
+    "file": "assets/DeleteUserForm-BFvy4gEi.js",
     "name": "DeleteUserForm",
     "src": "resources/js/Pages/Profile/Partials/DeleteUserForm.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
       "__plugin-vue_export-helper-BDNMzG2s.js",
-      "_InputError-BNgWIYVQ.js",
-      "_TextInput-ApHy5qC-.js"
+      "_InputError-By0Yd8qM.js",
+      "_TextInput-BnYw8CWf.js"
     ]
   },
   "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue": {
-    "file": "assets/UpdatePasswordForm-Negptyaj.js",
+    "file": "assets/UpdatePasswordForm-BKduPZwD.js",
     "name": "UpdatePasswordForm",
     "src": "resources/js/Pages/Profile/Partials/UpdatePasswordForm.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_InputError-BNgWIYVQ.js",
-      "_TextInput-ApHy5qC-.js",
-      "_PrimaryButton-pQd9ZnjL.js"
+      "_InputError-By0Yd8qM.js",
+      "_TextInput-BnYw8CWf.js",
+      "_PrimaryButton-Bh8NL_EU.js"
     ]
   },
   "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue": {
-    "file": "assets/UpdateProfileInformationForm-oKBSdDz2.js",
+    "file": "assets/UpdateProfileInformationForm-ejJJDppo.js",
     "name": "UpdateProfileInformationForm",
     "src": "resources/js/Pages/Profile/Partials/UpdateProfileInformationForm.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_InputError-BNgWIYVQ.js",
-      "_TextInput-ApHy5qC-.js",
-      "_PrimaryButton-pQd9ZnjL.js"
+      "_InputError-By0Yd8qM.js",
+      "_TextInput-BnYw8CWf.js",
+      "_PrimaryButton-Bh8NL_EU.js"
     ]
   },
   "resources/js/Pages/SuperAdmin/BingoRooms/CollectionPanel.vue": {
-    "file": "assets/CollectionPanel-DKo7l1jg.js",
+    "file": "assets/CollectionPanel-CjFKWlBu.js",
     "name": "CollectionPanel",
     "src": "resources/js/Pages/SuperAdmin/BingoRooms/CollectionPanel.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js",
-      "_sweetalert2.all-Df56ps5c.js"
+      "_AuthenticatedLayout-i3P4sXSd.js",
+      "_sweetalert2.all-CHlX7RG7.js"
     ]
   },
   "resources/js/Pages/SuperAdmin/BingoRooms/Create.vue": {
-    "file": "assets/Create-CqGzoxBm.js",
+    "file": "assets/Create-C93QqCHA.js",
     "name": "Create",
     "src": "resources/js/Pages/SuperAdmin/BingoRooms/Create.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js",
-      "_sweetalert2.all-Df56ps5c.js"
+      "_AuthenticatedLayout-i3P4sXSd.js",
+      "_sweetalert2.all-CHlX7RG7.js"
     ]
   },
   "resources/js/Pages/SuperAdmin/BingoRooms/Index.vue": {
-    "file": "assets/Index-CiyJHLPI.js",
+    "file": "assets/Index-CITvJwCo.js",
     "name": "Index",
     "src": "resources/js/Pages/SuperAdmin/BingoRooms/Index.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js",
-      "_sweetalert2.all-Df56ps5c.js"
+      "_AuthenticatedLayout-i3P4sXSd.js",
+      "_sweetalert2.all-CHlX7RG7.js"
     ]
   },
   "resources/js/Pages/SuperAdmin/BingoRooms/LobbyAds.vue": {
-    "file": "assets/LobbyAds-0Sjy2I3F.js",
+    "file": "assets/LobbyAds-CUKDBD7U.js",
     "name": "LobbyAds",
     "src": "resources/js/Pages/SuperAdmin/BingoRooms/LobbyAds.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_AuthenticatedLayout-CKsciKTL.js",
-      "_sweetalert2.all-Df56ps5c.js"
+      "_AuthenticatedLayout-i3P4sXSd.js",
+      "_sweetalert2.all-CHlX7RG7.js"
     ]
   },
   "resources/js/Pages/Welcome.vue": {
-    "file": "assets/Welcome-CBoQi7MP.js",
+    "file": "assets/Welcome-iV8Cey8g.js",
     "name": "Welcome",
     "src": "resources/js/Pages/Welcome.vue",
     "isDynamicEntry": true,
     "imports": [
       "resources/js/app.js",
-      "_BingoConfiguratorModal-fIq4PdQp.js"
+      "_BingoConfiguratorModal-rVjYsBye.js"
     ]
   },
   "resources/js/app.js": {
-    "file": "assets/app-B_0vErxK.js",
+    "file": "assets/app-B4smxfM2.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
@@ -1078,7 +1373,7 @@
       "resources/js/Pages/Welcome.vue"
     ],
     "css": [
-      "assets/app-D2Wiazfh.css"
+      "assets/app-3EFN3h0a.css"
     ]
   }
 }

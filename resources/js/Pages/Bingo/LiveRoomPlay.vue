@@ -1112,9 +1112,14 @@ const isUserMarked = (cardId, cell) => {
     return Boolean(manualMarks.value[`${cardId}_${num}`]);
 };
 
-const toggleCell = (cardId, cell) => {
+const toggleCell = (cardId, cell, rIdx = null, cIdx = null) => {
     if (roomStatus.value === 'finished' || isDuplicateSession.value) return;
     if (cell === 'FREE' || cell === null || cell === undefined || cell === '') return;
+
+    if (rIdx !== null && cIdx !== null && !isCellInActivePattern(rIdx, cIdx)) {
+        return;
+    }
+
     const num = Number(cell);
     if (Number.isNaN(num) || !drawnSet.value.has(num)) return;
 
@@ -1922,7 +1927,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                                }}s</strong>.
+                            }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"
@@ -2136,7 +2141,8 @@ onUnmounted(() => {
                                 </div>
                                 <div v-for="(row, rIdx) in card.grid" :key="rIdx" class="grid grid-cols-5 gap-1 mb-1">
                                     <button v-for="(cell, cIdx) in row" :key="cIdx" type="button"
-                                        @click="toggleCell(card.id, cell)" :class="[
+                                        :disabled="cell === 'FREE' || !isCellInActivePattern(rIdx, cIdx) || !drawnSet.has(Number(cell))"
+                                        @click="toggleCell(card.id, cell, rIdx, cIdx)" :class="[
                                             'h-10 sm:h-11 lg:h-10 w-full rounded-lg flex items-center justify-center text-xs sm:text-sm font-black transition select-none p-1',
                                             cell === 'FREE'
                                                 ? 'bg-gradient-to-br from-blue-600 via-indigo-600 to-sky-500 border border-sky-300/60 text-white shadow-inner cursor-default'
@@ -2144,13 +2150,13 @@ onUnmounted(() => {
                                                     ? isCellInActivePattern(rIdx, cIdx)
                                                         ? 'bg-emerald-500 text-slate-950 border-2 border-amber-300 shadow-[0_0_16px_rgba(16,185,129,0.85)] scale-95 cursor-default'
                                                         : 'bg-slate-800/90 text-slate-400 border border-slate-600/60 scale-95 cursor-default'
-                                                    : isBallMatchingUnmarked(card.id, cell)
-                                                        ? isCellInActivePattern(rIdx, cIdx)
-                                                            ? 'bg-amber-400/30 text-white border-2 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.95)] animate-pulse cursor-pointer'
-                                                            : 'bg-sky-950/70 text-sky-300/80 border border-sky-600/50 cursor-pointer'
-                                                        : isCellInActivePattern(rIdx, cIdx)
-                                                            ? 'bg-slate-900/95 text-white border border-amber-400/25 cursor-default'
-                                                            : 'bg-slate-950/80 text-slate-500 border border-white/10 cursor-default'
+                                                    : isCellInActivePattern(rIdx, cIdx) && isBallMatchingUnmarked(card.id, cell)
+                                                        ? 'bg-amber-400/30 text-white border-2 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.95)] animate-pulse cursor-pointer'
+                                                        : isBallMatchingUnmarked(card.id, cell)
+                                                            ? 'bg-sky-950/70 text-sky-300/80 border border-sky-600/50 cursor-default'
+                                                            : isCellInActivePattern(rIdx, cIdx)
+                                                                ? 'bg-slate-900/95 text-white border border-amber-400/25 cursor-default'
+                                                                : 'bg-slate-950/80 text-slate-500 border border-white/10 cursor-default'
                                         ]">
                                         <img v-if="cell === 'FREE'" src="/Imagenes/logoBalotix.png" alt="Balotix"
                                             class="w-full h-full object-contain pointer-events-none" />
@@ -2164,13 +2170,14 @@ onUnmounted(() => {
                             <div v-else class="space-y-1">
                                 <div v-for="(row, rIdx) in card.grid" :key="rIdx" class="grid grid-cols-9 gap-0.5">
                                     <button v-for="(cell, cIdx) in row" :key="cIdx" type="button"
-                                        @click="toggleCell(card.id, cell)" :class="[
+                                        :disabled="!cell || !isCellInActivePattern(rIdx, cIdx) || !drawnSet.has(Number(cell))"
+                                        @click="toggleCell(card.id, cell, rIdx, cIdx)" :class="[
                                             'h-8 sm:h-7 rounded flex items-center justify-center text-[11px] sm:text-[10px] font-black transition',
                                             !cell
                                                 ? 'bg-slate-950/40 cursor-default'
                                                 : isUserMarked(card.id, cell)
                                                     ? 'bg-emerald-500 text-slate-950 border border-amber-300 shadow-[0_0_14px_rgba(16,185,129,0.85)] cursor-default'
-                                                    : isBallMatchingUnmarked(card.id, cell)
+                                                    : isCellInActivePattern(rIdx, cIdx) && isBallMatchingUnmarked(card.id, cell)
                                                         ? 'bg-amber-400/30 text-white border-2 border-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.95)] animate-pulse cursor-pointer'
                                                         : 'bg-slate-900/90 text-white border border-white/15 cursor-default'
                                         ]">
