@@ -303,7 +303,7 @@ const regenerateCardGridLocally = (
                     ? luckyNum
                     : null;
 
-            return pickSpreadColumnNumbers({
+            const picked = pickSpreadColumnNumbers({
                 pool: list,
                 count: 3,
                 colKey: `90c${cIdx}`,
@@ -311,6 +311,20 @@ const regenerateCardGridLocally = (
                 mustIncludeNum: safeLucky,
                 allowConsecutive: Math.random() < 0.45,
             });
+
+            // Garantizar hasta 3 números válidos por columna si el pool lo permite
+            if (picked.length < 3) {
+                const used = new Set(picked);
+                for (const n of shuffleArray(list)) {
+                    if (picked.length >= 3) break;
+                    if (!used.has(n)) {
+                        used.add(n);
+                        picked.push(n);
+                    }
+                }
+            }
+
+            return picked.slice(0, 3).sort((a, b) => a - b);
         });
 
         const grid = [
@@ -319,10 +333,30 @@ const regenerateCardGridLocally = (
             Array(9).fill(null),
         ];
 
+        const colUsage = Array(9).fill(0);
+
         for (let r = 0; r < 3; r++) {
-            const chosenCols = pickRandomFromPool([0, 1, 2, 3, 4, 5, 6, 7, 8], 5);
+            const eligibleCols = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(
+                (c) => colUsage[c] < 3 && colPools[c][colUsage[c]] !== undefined && colPools[c][colUsage[c]] !== null
+            );
+
+            const chosenCols = pickRandomFromPool(eligibleCols, 5);
+
             for (const c of chosenCols) {
-                grid[r][c] = colPools[c][r] ?? null;
+                const num = colPools[c][colUsage[c]];
+                grid[r][c] = num;
+                colUsage[c] += 1;
+            }
+
+            // Respaldo: si alguna fila quedó con menos de 5 números, completar con columnas libres
+            const rowCount = () => grid[r].filter((v) => v !== null && v !== undefined).length;
+            if (rowCount() < 5) {
+                for (let c = 0; c < 9 && rowCount() < 5; c++) {
+                    if (grid[r][c] === null && colUsage[c] < 3 && colPools[c][colUsage[c]] != null) {
+                        grid[r][c] = colPools[c][colUsage[c]];
+                        colUsage[c] += 1;
+                    }
+                }
             }
         }
 

@@ -354,9 +354,9 @@ class BingoCardOrder extends Model
         $seed = crc32("balotix_{$this->bingo_room_id}_{$this->id}_{$index}_90_{$salt}");
         mt_srand($seed);
 
-        $rowCounts = [5, 5, 5];
+        // 1. Cada una de las 9 columnas tiene al menos 1 número (9 total) y repartimos 6 más (máx 3 por columna)
         $colCounts = array_fill(0, 9, 1);
-        $remaining = 15 - 9;
+        $remaining = 6;
 
         $candidateCols = range(0, 8);
         shuffle($candidateCols);
@@ -370,14 +370,10 @@ class BingoCardOrder extends Model
             $remaining -= $add;
         }
 
-        $grid = [
-            array_fill(0, 9, null),
-            array_fill(0, 9, null),
-            array_fill(0, 9, null),
-        ];
-
+        // 2. Construir el pool de números por columna (ordenados de menor a mayor en la columna)
+        $colNumbers = [];
         foreach ($colRanges as $c => [$min, $max]) {
-            $cnt = $colCounts[$c] ?? 1;
+            $cnt = $colCounts[$c];
             $pool = range($min, $max);
             if ($excludeNum !== null) {
                 $pool = array_values(array_filter($pool, fn(int $n) => $n !== $excludeNum));
@@ -393,21 +389,66 @@ class BingoCardOrder extends Model
             }
 
             sort($nums);
+            $colNumbers[$c] = $nums;
+        }
 
-            $availableRows = [];
-            for ($r = 0; $r < 3; $r++) {
-                if ($rowCounts[$r] > 0) {
-                    $availableRows[] = $r;
+        // 3. Asignar exactamente 5 celdas por fila (3 filas x 5 = 15) respetando cuántos números tiene cada columna
+        $grid = [
+            array_fill(0, 9, null),
+            array_fill(0, 9, null),
+            array_fill(0, 9, null),
+        ];
+
+        $rowRemaining = [5, 5, 5];
+        $colRemaining = array_map(fn(array $nums) => count($nums), $colNumbers);
+        $colCursor = array_fill(0, 9, 0);
+
+        // Ordenar columnas de mayor a menor cantidad de números para asignar primero las más cargadas
+        $colsByLoad = range(0, 8);
+        usort($colsByLoad, function (int $a, int $b) use ($colRemaining) {
+            return ($colRemaining[$b] <=> $colRemaining[$a]) ?: ($a <=> $b);
+        });
+
+        foreach ($colsByLoad as $c) {
+            $neededInCol = $colRemaining[$c];
+            if ($neededInCol <= 0) {
+                continue;
+            }
+
+            // Filas disponibles (con cupo restante < 5) que aún no tengan número en esta columna
+            $availableRows = array_values(array_filter(
+                [0, 1, 2],
+                fn(int $r) => $rowRemaining[$r] > 0 && $grid[$r][$c] === null
+            ));
+
+            // Priorizar filas que tengan más cupo libre para balancear las 3 filas a 5 números
+            usort($availableRows, function (int $rA, int $rB) use ($rowRemaining) {
+                return ($rowRemaining[$rB] <=> $rowRemaining[$rA]) ?: (mt_rand(0, 1) ? -1 : 1);
+            });
+
+            $chosenRows = array_slice($availableRows, 0, $neededInCol);
+            sort($chosenRows); // Mantener orden vertical ascendente de los números de la columna
+
+            foreach ($chosenRows as $r) {
+                $val = $colNumbers[$c][$colCursor[$c]] ?? null;
+                if ($val !== null) {
+                    $grid[$r][$c] = $val;
+                    $colCursor[$c]++;
+                    $rowRemaining[$r]--;
                 }
             }
-            shuffle($availableRows);
-            $chosenRows = array_slice($availableRows, 0, count($nums));
-            sort($chosenRows);
+        }
 
-            foreach ($chosenRows as $idxNum => $r) {
-                if (isset($nums[$idxNum])) {
-                    $grid[$r][$c] = $nums[$idxNum];
-                    $rowCounts[$r]--;
+        // 4. Respaldo de seguridad: garantizar que cada fila tenga exactamente 5 números
+        for ($r = 0; $r < 3; $r++) {
+            $currentCount = count(array_filter($grid[$r], fn($v) => $v !== null));
+            if ($currentCount < 5) {
+                for ($c = 0; $c < 9 && $currentCount < 5; $c++) {
+                    if ($grid[$r][$c] === null && isset($colNumbers[$c][$colCursor[$c]])) {
+                        $grid[$r][$c] = $colNumbers[$c][$colCursor[$c]];
+                        $colCursor[$c]++;
+                        $currentCount++;
+                    }
                 }
             }
         }
