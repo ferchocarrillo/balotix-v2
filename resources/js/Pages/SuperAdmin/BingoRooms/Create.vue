@@ -1,8 +1,9 @@
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import BingoRoundPatternSelector from '@/Components/BingoRoundPatternSelector.vue';
+import HostScriptEditor2D from '@/Components/HostScriptEditor2D.vue';
 import QrcodeVue from 'qrcode.vue';
 import { toPng } from 'html-to-image';
 import axios from 'axios';
@@ -55,6 +56,64 @@ const defaultFlyerConfig = () => ({
         position: 'bottom',
     },
 });
+
+const defaultHostConfig = () => ({
+    enabled: true,
+    avatar_key: 'classic',
+    include_auto_rules: true,
+    include_patterns: true,
+    voice_rate: 1.02,
+    prizes_delivery_script: '',
+    schedule_script: '',
+    extra_rules: '',
+});
+
+const stripHostMarkupForSpeech = (rawText = '') =>
+    String(rawText || '')
+        .replace(/\*([^*]+)\*/g, ', $1, ')
+        .replace(/!([^!]+)!/g, ', $1, ')
+        .replace(/\$\s?(\d{1,3}(?:\.\d{3})+)/g, (_, digits) => `${digits.replace(/\./g, '')} pesos`)
+        .replace(/\b(\d{1,3}(?:\.\d{3})+)\b/g, (digits) => digits.replace(/\./g, ''))
+        .replace(/\bp\.\s?m\./gi, 'PM')
+        .replace(/\ba\.\s?m\./gi, 'AM')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
+const availableVoices = ref([]);
+
+const refreshVoices = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+        availableVoices.value = window.speechSynthesis.getVoices() || [];
+    } catch {
+        availableVoices.value = [];
+    }
+};
+
+const pickHostVoiceProfile = (avatarKey = 'classic') => {
+    const voices = availableVoices.value;
+    const spanishVoices = voices.filter((v) => /^es([-_]|$)/i.test(v.lang || ''));
+    const pool = spanishVoices.length ? spanishVoices : voices;
+
+    const presets = {
+        classic: { pitch: 0.98, rateBoost: 0, hints: ['jorge', 'diego', 'carlos', 'enrique', 'male'] },
+        energetic: { pitch: 1.12, rateBoost: 0.08, hints: ['jorge', 'carlos', 'raul', 'male'] },
+        hostess: { pitch: 1.16, rateBoost: 0.02, hints: ['paulina', 'sofia', 'camila', 'elena', 'monica', 'female'] },
+        vip: { pitch: 0.88, rateBoost: -0.05, hints: ['diego', 'jorge', 'pablo', 'male'] },
+    };
+
+    const preset = presets[avatarKey] || presets.classic;
+    const matched =
+        pool.find((v) => preset.hints.some((h) => (v.name || '').toLowerCase().includes(h))) ||
+        spanishVoices[0] ||
+        null;
+
+    return {
+        voice: matched,
+        pitch: preset.pitch,
+        rateBoost: matched ? 0 : preset.rateBoost,
+    };
+};
 
 const makeEmptyRoundPrize = (roundIndex = 1) => ({
     round: roundIndex,
@@ -154,6 +213,7 @@ const form = useForm({
     flyer_theme: 'gold_red',
     flyer_bg_image: null,
     flyer_config: defaultFlyerConfig(),
+    host_config: defaultHostConfig(),
 });
 
 const formatCOP = (val) => new Intl.NumberFormat('es-CO', {
@@ -246,6 +306,59 @@ const hasOnlyMoneyPrizes = computed(() => {
     const list = formattedRoundPrizes.value;
     return list.length > 0 && list.every((item) => item.type === 'money');
 });
+
+const stopHostTestVoice = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+            window.speechSynthesis.cancel();
+        } catch {
+            // Ignorar restricciones del navegador
+        }
+    }
+};
+
+const testHostVoice = (customText = '') => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        Swal.fire('Sin soporte', 'Este navegador no soporta síntesis de voz.', 'info');
+        return;
+    }
+    const cfg = form.host_config || {};
+    const blocks = (typeof customText === 'string' && customText.trim())
+        ? [customText.trim()]
+        : [
+            cfg.prizes_delivery_script?.trim(),
+            cfg.schedule_script?.trim(),
+            (cfg.extra_rules || cfg.extra_rules_script || '').trim(),
+            `Bienvenidos a ${form.name || 'la sala'}, jugamos con ${form.ball_type} balotas.`,
+        ].filter(Boolean);
+
+    stopHostTestVoice();
+    refreshVoices();
+    const profile = pickHostVoiceProfile(cfg.avatar_key || 'classic');
+
+    let idx = 0;
+    const speakNext = () => {
+        if (idx >= blocks.length) return;
+        const utterance = new SpeechSynthesisUtterance(stripHostMarkupForSpeech(blocks[idx]));
+        utterance.lang = 'es-CO';
+        if (profile.voice) {
+            utterance.voice = profile.voice;
+        }
+        utterance.pitch = profile.pitch;
+        utterance.rate = Math.min(1.4, Math.max(0.75, Number(cfg.voice_rate || 1.02) + profile.rateBoost));
+        utterance.onend = () => {
+            idx += 1;
+            speakNext();
+        };
+        utterance.onerror = () => {
+            idx += 1;
+            speakNext();
+        };
+        window.speechSynthesis.speak(utterance);
+    };
+
+    speakNext();
+};
 
 watch(
     () => form.max_rounds_allowed,
@@ -382,6 +495,22 @@ const hydrateFromRoom = (room) => {
             },
         };
 
+        const hostDefaults = defaultHostConfig();
+        let rawHost = room.host_config;
+        if (typeof rawHost === 'string') {
+            try {
+                rawHost = JSON.parse(rawHost);
+            } catch {
+                rawHost = {};
+            }
+        }
+        const mergedHost = {
+            ...hostDefaults,
+            ...(rawHost && typeof rawHost === 'object' ? rawHost : {}),
+        };
+        mergedHost.extra_rules = mergedHost.extra_rules || mergedHost.extra_rules_script || '';
+        form.host_config = mergedHost;
+
         if (room.flyer_bg_path) {
             bgImagePreviewUrl.value = `/storage/${room.flyer_bg_path}`;
         }
@@ -405,6 +534,15 @@ watch(
 );
 
 onMounted(() => {
+    refreshVoices();
+    if (
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window &&
+        typeof window.speechSynthesis.addEventListener === 'function'
+    ) {
+        window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+    }
+
     if (!document.getElementById('balotix-flyer-fonts')) {
         const link = document.createElement('link');
         link.id = 'balotix-flyer-fonts';
@@ -418,6 +556,17 @@ onMounted(() => {
     const incomingRoom = props.initialRoom || page.props.createdRoom || page.props.room || null;
     if (incomingRoom) {
         hydrateFromRoom(incomingRoom);
+    }
+});
+
+onUnmounted(() => {
+    stopHostTestVoice();
+    if (
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window &&
+        typeof window.speechSynthesis.removeEventListener === 'function'
+    ) {
+        window.speechSynthesis.removeEventListener('voiceschanged', refreshVoices);
     }
 });
 
@@ -631,7 +780,7 @@ const previewData = computed(() => {
     };
 });
 
-const tabOrder = ['general', 'prizes', 'rules', 'flyer'];
+const tabOrder = ['general', 'prizes', 'rules', 'host', 'flyer'];
 const goPrevTab = () => {
     const idx = tabOrder.indexOf(activeConfigTab.value);
     if (idx > 0) activeConfigTab.value = tabOrder[idx - 1];
@@ -751,7 +900,8 @@ const fieldTabMap = {
     winning_patterns: { tab: 'rules', label: 'Figuras de las Rondas (3. Rondas y Voz)' },
     draw_mode: { tab: 'rules', label: 'Modo de Extracción (3. Rondas y Voz)' },
     auto_draw_seconds: { tab: 'rules', label: 'Segundos Auto-Tómbola (3. Rondas y Voz)' },
-    flyer_bg_image: { tab: 'flyer', label: 'Imagen de Fondo del Flyer (4. Flyer & QR)' },
+    host_config: { tab: 'host', label: 'Libretos del Anfitrión 2D (4. Anfitrión 2D)' },
+    flyer_bg_image: { tab: 'flyer', label: 'Imagen de Fondo del Flyer (5. Flyer & QR)' },
 };
 
 const hasGeneralErrors = computed(() =>
@@ -762,6 +912,9 @@ const hasPrizesErrors = computed(() =>
 );
 const hasRulesErrors = computed(() =>
     Boolean(form.errors.max_rounds_allowed || form.errors.ball_type || form.errors.winning_patterns || form.errors.draw_mode || form.errors.auto_draw_seconds)
+);
+const hasHostErrors = computed(() =>
+    Boolean(form.errors.host_config)
 );
 const hasFlyerErrors = computed(() =>
     Boolean(form.errors.flyer_bg_image || form.errors.flyer_theme)
@@ -816,6 +969,8 @@ const validateClientFields = () => {
 };
 
 const submitRoom = () => {
+    stopHostTestVoice();
+
     if (form.billing_type === 'courtesy') {
         form.card_price = 0;
     }
@@ -841,16 +996,20 @@ const submitRoom = () => {
 
     const existingId = activeRoom.value?.id;
     let targetUrl = route('superadmin.bingo-rooms.store');
+    form._method = '';
+
     if (existingId) {
         try {
             targetUrl = route('superadmin.bingo-rooms.update', existingId);
             form._method = 'PUT';
         } catch {
-            targetUrl = route('superadmin.bingo-rooms.store');
-            form._method = '';
+            Swal.fire(
+                'Ruta de actualización pendiente',
+                'Registra la ruta PUT superadmin.bingo-rooms.update en routes/web.php para guardar cambios sobre una sala existente.',
+                'warning'
+            );
+            return;
         }
-    } else {
-        form._method = '';
     }
 
     form.post(targetUrl, {
@@ -969,20 +1128,26 @@ const submitRoom = () => {
                                 <span>3. Rondas y Voz</span>
                                 <span v-if="hasRulesErrors" class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
                             </button>
+                            <button type="button" @click="activeConfigTab = 'host'"
+                                :class="activeConfigTab === 'host' ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'"
+                                class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+                                <span>4. Anfitrión 2D</span>
+                                <span v-if="hasHostErrors" class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
+                            </button>
                             <button type="button" @click="activeConfigTab = 'flyer'"
                                 :class="activeConfigTab === 'flyer' ? 'bg-indigo-600 text-white shadow' : 'text-slate-400 hover:text-white'"
                                 class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
-                                <span>4. Flyer & QR</span>
+                                <span>5. Flyer & QR</span>
                                 <span v-if="hasFlyerErrors" class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
                             </button>
                         </div>
                     </div>
 
                     <form id="create-room-form" novalidate @submit.prevent="submitRoom"
-                        class="mt-4 flex-1 lg:h-[470px] overflow-y-auto pr-1">
+                        class="mt-1 flex-1 lg:h-[470px] overflow-y-auto pr-4">
                         <!-- PESTAÑA 1: GENERAL -->
-                        <div v-show="activeConfigTab === 'general'"
-                            class="space-y-4 h-full flex flex-col justify-center">
+                        <!-- PESTAÑA 1: GENERAL -->
+                        <div v-show="activeConfigTab === 'general'" class="space-y-3.5 pt-1">
                             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
                                 <label :class="[
                                     'cursor-pointer rounded-xl border-2 p-3 h-[108px] transition flex flex-col justify-between',
@@ -1174,7 +1339,7 @@ const submitRoom = () => {
                             </div>
                         </div>
 
-                        <!-- PESTAÑA 2: PREMIOS DINÁMICOS POR RONDA (1 A 30 RONDAS, DINERO O ESPECIE) -->
+                        <!-- PESTAÑA 2: PREMIOS DINÁMICOS POR RONDA -->
                         <div v-show="activeConfigTab === 'prizes'" class="space-y-3.5">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div>
@@ -1277,7 +1442,7 @@ const submitRoom = () => {
                                         :disabled="isGeneratingAi || !canGenerateWhatsappAi"
                                         class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed border border-white/70 transition">
                                         <span>{{ isGeneratingAi ? 'Redactando...' : '✨ Generar WhatsApp con IA'
-                                            }}</span>
+                                        }}</span>
                                     </button>
                                 </div>
                                 <textarea v-model="form.flyer_whatsapp_copy" rows="2"
@@ -1354,14 +1519,44 @@ const submitRoom = () => {
                                 </div>
                             </div>
 
-                            <div class="flex-1 min-h-0 ">
+                            <div class="flex-1 min-h-0">
                                 <BingoRoundPatternSelector v-model="form.winning_patterns"
                                     :max-rounds="form.round_prizes.length" :ball-type="form.ball_type" />
                             </div>
                         </div>
 
-                        <!-- PESTAÑA 4: FLYER & QR -->
-                        <div v-show="activeConfigTab === 'flyer'" class="space-y-4 h-full flex flex-col justify-center">
+                        <!-- PESTAÑA 4: ANFITRIÓN 2D -->
+                        <div v-show="activeConfigTab === 'host'" class="space-y-4 pt-1">
+                            <div
+                                class="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#0E1525] border border-sky-400/50 px-4 py-3">
+                                <div class="flex items-center gap-2.5">
+                                    <span
+                                        class="px-2.5 py-1 rounded-full text-[10px] font-black bg-sky-400 text-slate-950 uppercase tracking-wider">
+                                        ANFITRIÓN 2D
+                                    </span>
+                                    <p class="text-xs text-slate-300">
+                                        Elige el avatar, pule los libretos con IA y prueba la locución antes de guardar.
+                                    </p>
+                                </div>
+
+                                <label
+                                    class="inline-flex items-center gap-2 text-xs font-bold text-sky-300 cursor-pointer bg-[#0B0F19] px-3 py-1.5 rounded-xl border border-sky-400/35">
+                                    <input type="checkbox" v-model="form.host_config.enabled"
+                                        class="rounded border-slate-700 bg-slate-900 text-sky-400" />
+                                    <span>Activo en sala de espera</span>
+                                </label>
+                            </div>
+
+                            <HostScriptEditor2D v-model="form.host_config" :room-code="activeRoom?.code || 'NUEVA'"
+                                :room-context="{
+                                    name: form.name,
+                                    ball_type: form.ball_type,
+                                    max_rounds_allowed: form.round_prizes.length,
+                                }" @preview-voice="testHostVoice" />
+                        </div>
+
+                        <!-- PESTAÑA 5: FLYER & QR -->
+                        <div v-show="activeConfigTab === 'flyer'" class="space-y-4 pt-1">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                     <h4 class="text-sm font-bold text-white">Estudio de Flyer & QR</h4>
@@ -1397,7 +1592,7 @@ const submitRoom = () => {
                                 </div>
                             </div>
 
-                            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                                 <div class="lg:col-span-5">
                                     <div ref="flyerRef" :style="computedFlyerCanvasStyle"
                                         class="relative rounded-2xl border-2 p-4 text-center overflow-hidden shadow-2xl transition-all duration-300">
@@ -1632,3 +1827,4 @@ const submitRoom = () => {
         </div>
     </AuthenticatedLayout>
 </template>
+

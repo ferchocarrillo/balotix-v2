@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Head, useForm, usePage, router } from '@inertiajs/vue3';
 import Swal from 'sweetalert2';
 import axios from 'axios';
+import HostAvatar2D from '@/Components/HostAvatar2D.vue';
 
 const props = defineProps({
     room: Object,
@@ -34,6 +35,73 @@ const props = defineProps({
 const page = usePage();
 const patternsCatalog = computed(() => page.props.bingoPatternsCatalog || {});
 const isCourtesyRoom = computed(() => (props.room?.billing_type || 'paid') === 'courtesy');
+
+const defaultHostConfig = () => ({
+    enabled: true,
+    avatar_key: 'classic',
+    include_auto_rules: true,
+    include_patterns: true,
+    voice_rate: 1.02,
+    prizes_delivery_script: '',
+    schedule_script: '',
+    extra_rules: '',
+    extra_rules_script: '',
+});
+
+const liveHostConfigOverride = ref(null);
+const hostConfigVersion = ref(0);
+
+watch(
+    () => props.room?.host_config,
+    () => {
+        liveHostConfigOverride.value = null;
+        hostConfigVersion.value += 1;
+    }
+);
+
+const hostConfig = computed(() => {
+    let raw = liveHostConfigOverride.value ?? props.room?.host_config;
+    if (typeof raw === 'string') {
+        try {
+            raw = JSON.parse(raw);
+        } catch {
+            raw = {};
+        }
+    }
+    const merged = {
+        ...defaultHostConfig(),
+        ...(raw && typeof raw === 'object' ? raw : {}),
+    };
+    merged.extra_rules = merged.extra_rules || merged.extra_rules_script || '';
+    return merged;
+});
+
+const parseHostSegments = (rawText = '') => {
+    if (!rawText) return [];
+    return String(rawText)
+        .split(/(\*[^*]+\*|![^!]+!)/g)
+        .filter(Boolean)
+        .map((chunk) => {
+            if (chunk.startsWith('*') && chunk.endsWith('*')) {
+                return { text: chunk.slice(1, -1), tone: 'amber' };
+            }
+            if (chunk.startsWith('!') && chunk.endsWith('!')) {
+                return { text: chunk.slice(1, -1), tone: 'emerald' };
+            }
+            return { text: chunk, tone: 'plain' };
+        });
+};
+
+const stripHostMarkupForSpeech = (rawText = '') =>
+    String(rawText || '')
+        .replace(/\*([^*]+)\*/g, ', $1, ')
+        .replace(/!([^!]+)!/g, ', $1, ')
+        .replace(/\$\s?(\d{1,3}(?:\.\d{3})+)/g, (_, digits) => `${digits.replace(/\./g, '')} pesos`)
+        .replace(/\b(\d{1,3}(?:\.\d{3})+)\b/g, (digits) => digits.replace(/\./g, ''))
+        .replace(/\bp\.\s?m\./gi, 'PM')
+        .replace(/\ba\.\s?m\./gi, 'AM')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
 
 const localPlayerSummary = ref(props.playerSummary ? { ...props.playerSummary } : null);
 watch(
@@ -129,8 +197,46 @@ const hostSpeechSupported =
     typeof window !== 'undefined' && 'speechSynthesis' in window;
 const isHostSpeaking = ref(false);
 const hostElapsedSeconds = ref(0);
-const HOST_TURN_DURATION = 16;
+const activeHostLabel = ref('Guía de la sala');
+const activeHostSegments = ref([]);
+const HOST_MIN_TURN_DURATION = 16;
 let hostTickInterval = null;
+let hostSpeechSession = 0;
+let availableVoices = ref([]);
+
+const refreshVoices = () => {
+    if (!hostSpeechSupported) return;
+    try {
+        availableVoices.value = window.speechSynthesis.getVoices() || [];
+    } catch (e) {
+        availableVoices.value = [];
+    }
+};
+
+const pickHostVoiceProfile = (avatarKey = 'classic') => {
+    const voices = availableVoices.value;
+    const spanishVoices = voices.filter((v) => /^es([-_]|$)/i.test(v.lang || ''));
+    const pool = spanishVoices.length ? spanishVoices : voices;
+
+    const presets = {
+        classic: { pitch: 0.98, rateBoost: 0, hints: ['jorge', 'diego', 'carlos', 'enrique', 'male'] },
+        energetic: { pitch: 1.12, rateBoost: 0.08, hints: ['jorge', 'carlos', 'raul', 'male'] },
+        hostess: { pitch: 1.16, rateBoost: 0.02, hints: ['paulina', 'sofia', 'camila', 'elena', 'monica', 'female'] },
+        vip: { pitch: 0.88, rateBoost: -0.05, hints: ['diego', 'jorge', 'pablo', 'male'] },
+    };
+
+    const preset = presets[avatarKey] || presets.classic;
+    const matched =
+        pool.find((v) => preset.hints.some((h) => (v.name || '').toLowerCase().includes(h))) ||
+        spanishVoices[0] ||
+        null;
+
+    return {
+        voice: matched,
+        pitch: preset.pitch,
+        rateBoost: matched ? 0 : preset.rateBoost,
+    };
+};
 
 const formatCOP = (val) => {
     return new Intl.NumberFormat('es-CO', {
@@ -140,22 +246,60 @@ const formatCOP = (val) => {
     }).format(val || 0);
 };
 
-const hostScriptText = computed(() => {
+const hostQueueBlocks = computed(() => {
     const r = props.room || {};
-    const rounds = Number(r.max_rounds_allowed || 1);
-    const balls = r.ball_type || '75';
-    const prizeText = r.prize_description
-        ? `Premios: ${r.prize_description}.`
-        : r.prize_amount
-            ? `Premio mayor: ${formatCOP(r.prize_amount)}.`
-            : '';
+    const cfg = hostConfig.value;
+    const blocks = [];
 
-    if (isCourtesyRoom.value) {
-        return `¡Bienvenidos a ${r.name || 'este bingo de cortesía'}! Modalidad de ${balls} balotas y ${rounds} ${rounds === 1 ? 'ronda' : 'rondas'}. ${prizeText} Registra tu nombre y celular para pasar a la sala de espera.`;
+    // 1. PRIORIDAD: los textos que tú escribiste
+    if (cfg.prizes_delivery_script?.trim()) {
+        blocks.push({ label: 'Entrega de premios', text: cfg.prizes_delivery_script.trim() });
+    }
+    if (cfg.schedule_script?.trim()) {
+        blocks.push({ label: 'Horarios de rondas', text: cfg.schedule_script.trim() });
+    }
+    if (cfg.extra_rules?.trim()) {
+        blocks.push({ label: 'Reglas extra', text: cfg.extra_rules.trim() });
     }
 
-    return `¡Bienvenidos a ${r.name || 'nuestra sala de bingo'}! Jugamos con ${balls} balotas y ${rounds} ${rounds === 1 ? 'ronda' : 'rondas'}. ${prizeText} Marca tus balotas a medida que salen y canta bingo al completar la figura.`;
+    // 2. RESPALDO: solo si NO escribiste ninguno de los tres campos
+    if (blocks.length === 0 && cfg.include_auto_rules) {
+        const rounds = Number(r.max_rounds_allowed || 1);
+        const balls = r.ball_type || '75';
+        const prizeText = r.prize_description
+            ? `Premios: ${r.prize_description}.`
+            : r.prize_amount
+                ? `Premio mayor: ${formatCOP(r.prize_amount)}.`
+                : '';
+
+        const welcomeText = isCourtesyRoom.value
+            ? `¡Bienvenidos a ${r.name || 'este bingo de cortesía'}! Modalidad de ${balls} balotas y ${rounds} ${rounds === 1 ? 'ronda' : 'rondas'}. ${prizeText} Registra tu nombre y celular para pasar a la sala de espera.`
+            : `¡Bienvenidos a ${r.name || 'nuestra sala de bingo'}! Jugamos con ${balls} balotas y ${rounds} ${rounds === 1 ? 'ronda' : 'rondas'}. ${prizeText} Marca tus balotas a medida que salen y canta bingo al completar la figura.`;
+
+        blocks.push({ label: 'Bienvenida y reglas', text: welcomeText });
+    }
+
+    // 3. Figuras solo si tampoco hubo guion propio
+    if (blocks.length === 0 && cfg.include_patterns && Array.isArray(r.winning_patterns) && r.winning_patterns.length > 0) {
+        const names = r.winning_patterns
+            .slice(0, 4)
+            .map((k) => patternsCatalog.value[k]?.name || k)
+            .join(', ');
+        blocks.push({ label: 'Figuras en juego', text: `Figuras en juego: ${names}.` });
+    }
+
+    if (blocks.length === 0) {
+        blocks.push({
+            label: 'Guía de la sala',
+            text: `¡Bienvenidos a ${r.name || 'nuestra sala de bingo'}! Prepárate para jugar.`,
+        });
+    }
+
+    return blocks;
 });
+
+const hostScriptText = computed(() => hostQueueBlocks.value.map((b) => b.text).join(' '));
+const hostScriptSegments = computed(() => parseHostSegments(hostScriptText.value));
 
 const activeAds = computed(() => {
     if (props.lobbyAds && props.lobbyAds.length > 0) {
@@ -187,8 +331,13 @@ const circuitItems = computed(() => {
         kind: 'host',
         title: 'Anfitrión Balotix · Reglas y Premios',
         sponsor_name: 'Guía 2D',
-        text: hostScriptText.value,
+        segments: hostScriptSegments.value,
+        speechText: stripHostMarkupForSpeech(hostScriptText.value),
     };
+
+    if (!hostConfig.value.enabled) {
+        return ads;
+    }
 
     if (ads.length === 0) return [hostTurn];
 
@@ -203,6 +352,10 @@ const circuitItems = computed(() => {
 });
 
 watch(circuitItems, (list) => {
+    if (list.length === 0) {
+        currentAdIndex.value = 0;
+        return;
+    }
     if (currentAdIndex.value >= list.length) {
         currentAdIndex.value = 0;
     }
@@ -216,6 +369,7 @@ const currentAd = computed(() =>
 );
 
 const stopHostSpeech = () => {
+    hostSpeechSession += 1;
     isHostSpeaking.value = false;
     clearInterval(hostTickInterval);
     hostTickInterval = null;
@@ -246,38 +400,101 @@ const attemptPlayLobbyVideo = () => {
 
 const startHostTurn = () => {
     stopHostSpeech();
+    const sessionId = hostSpeechSession;
+    const blocks = hostQueueBlocks.value;
+    const totalBlocks = Math.max(1, blocks.length);
+    const estimatedDuration = Math.max(
+        HOST_MIN_TURN_DURATION,
+        blocks.reduce((acc, b) => acc + Math.max(4, Math.ceil(b.text.length / 14)), 0)
+    );
+
     hostElapsedSeconds.value = 0;
     videoProgress.value = 0;
+    activeHostLabel.value = blocks[0]?.label || 'Guía de la sala';
+    activeHostSegments.value = parseHostSegments(blocks[0]?.text || '');
 
-    if (hostSpeechSupported && !isMuted.value && !showTutorialModal.value) {
+    let blockIndex = 0;
+    let queueFinished = false;
+
+    const speakBlockAt = (idx) => {
+        if (sessionId !== hostSpeechSession) return;
+        if (idx >= blocks.length) {
+            queueFinished = true;
+            isHostSpeaking.value = false;
+            return;
+        }
+
+        const block = blocks[idx];
+        activeHostLabel.value = block.label;
+        activeHostSegments.value = parseHostSegments(block.text);
+
+        const speechText = stripHostMarkupForSpeech(block.text);
+        if (!hostSpeechSupported || isMuted.value || showTutorialModal.value || !speechText) {
+            return;
+        }
+
         try {
-            const utterance = new SpeechSynthesisUtterance(hostScriptText.value);
+            refreshVoices();
+            const profile = pickHostVoiceProfile(hostConfig.value.avatar_key);
+            const utterance = new SpeechSynthesisUtterance(speechText);
             utterance.lang = 'es-CO';
-            utterance.rate = 1.02;
+            if (profile.voice) {
+                utterance.voice = profile.voice;
+            }
+            utterance.pitch = profile.pitch;
+            utterance.rate = Math.min(1.4, Math.max(0.75, Number(hostConfig.value.voice_rate || 1.02) + profile.rateBoost));
+
             utterance.onstart = () => {
-                isHostSpeaking.value = true;
+                if (sessionId === hostSpeechSession) isHostSpeaking.value = true;
             };
             utterance.onend = () => {
-                isHostSpeaking.value = false;
+                if (sessionId !== hostSpeechSession) return;
+                blockIndex = idx + 1;
+                if (blockIndex < blocks.length) {
+                    speakBlockAt(blockIndex);
+                } else {
+                    queueFinished = true;
+                    isHostSpeaking.value = false;
+                }
             };
             utterance.onerror = () => {
-                isHostSpeaking.value = false;
+                if (sessionId !== hostSpeechSession) return;
+                blockIndex = idx + 1;
+                if (blockIndex < blocks.length) {
+                    speakBlockAt(blockIndex);
+                } else {
+                    queueFinished = true;
+                    isHostSpeaking.value = false;
+                }
             };
-            window.speechSynthesis.speak(utterance);
+
             isHostSpeaking.value = true;
+            window.speechSynthesis.speak(utterance);
         } catch (e) {
             isHostSpeaking.value = false;
         }
-    }
+    };
+
+    speakBlockAt(0);
 
     hostTickInterval = setInterval(() => {
+        if (sessionId !== hostSpeechSession) return;
         hostElapsedSeconds.value += 0.2;
-        videoProgress.value = Math.min(
-            100,
-            (hostElapsedSeconds.value / HOST_TURN_DURATION) * 100
-        );
+        videoProgress.value = Math.min(100, (hostElapsedSeconds.value / estimatedDuration) * 100);
 
-        if (hostElapsedSeconds.value >= HOST_TURN_DURATION) {
+        if (!isHostSpeaking.value && blocks.length > 1 && !queueFinished) {
+            const targetIdx = Math.min(
+                blocks.length - 1,
+                Math.floor((hostElapsedSeconds.value / estimatedDuration) * totalBlocks)
+            );
+            if (targetIdx !== blockIndex) {
+                blockIndex = targetIdx;
+                activeHostLabel.value = blocks[blockIndex].label;
+                activeHostSegments.value = parseHostSegments(blocks[blockIndex].text);
+            }
+        }
+
+        if (hostElapsedSeconds.value >= estimatedDuration && !isHostSpeaking.value) {
             playNextCircuitItem();
         }
     }, 200);
@@ -299,8 +516,8 @@ const playNextCircuitItem = () => {
 };
 
 watch(
-    () => currentCircuitItem.value?.uid,
-    (uid) => {
+    () => [currentCircuitItem.value?.uid, hostConfigVersion.value],
+    ([uid]) => {
         if (uid === 'host-2d-turn') {
             startHostTurn();
         } else {
@@ -706,6 +923,11 @@ watch(
 );
 
 onMounted(() => {
+    refreshVoices();
+    if (hostSpeechSupported && typeof window.speechSynthesis.addEventListener === 'function') {
+        window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+    }
+
     if (currentCircuitItem.value?.kind === 'host') {
         startHostTurn();
     } else {
@@ -729,6 +951,15 @@ onMounted(() => {
 
     if (window.Echo) {
         window.Echo.channel(`bingo.room.${props.room.code}`)
+            .listen('.room.updated', (e) => {
+                if (e?.host_config) {
+                    liveHostConfigOverride.value = e.host_config;
+                    hostConfigVersion.value += 1;
+                    if (currentCircuitItem.value?.kind === 'host') {
+                        startHostTurn();
+                    }
+                }
+            })
             .listen('.poll.updated', (e) => {
                 if (e.pollResults) {
                     livePoll.value = e.pollResults;
@@ -744,6 +975,9 @@ onMounted(() => {
 
 onUnmounted(() => {
     stopHostSpeech();
+    if (hostSpeechSupported && typeof window.speechSynthesis.removeEventListener === 'function') {
+        window.speechSynthesis.removeEventListener('voiceschanged', refreshVoices);
+    }
     window.removeEventListener('pointerdown', handleFirstUserGesture);
     clearInterval(clockTimer);
     if (window.Echo) {
@@ -1054,23 +1288,7 @@ const tickerItems = computed(() => {
                         <div v-if="currentCircuitItem.kind === 'host'"
                             class="w-full h-full bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#090D16] px-3 py-2 flex items-center gap-3">
                             <div class="w-24 sm:w-28 h-full shrink-0 flex items-center justify-center">
-                                <svg viewBox="0 0 120 130" class="w-full h-full overflow-visible"
-                                    :class="isHostSpeaking ? 'host-bob-active' : 'host-idle'">
-                                    <circle cx="60" cy="64" r="46" fill="rgba(56, 189, 248, 0.14)" />
-                                    <path d="M28 122 C28 95, 92 95, 92 122 Z" fill="#1D4ED8" stroke="#93C5FD"
-                                        stroke-width="2" />
-                                    <polygon points="60,98 52,107 60,115 68,107" fill="#FBBF24" />
-                                    <circle cx="60" cy="58" r="28" fill="#FDE68A" stroke="#F59E0B" stroke-width="2.5" />
-                                    <path d="M33 52 C35 26, 85 26, 87 52 C74 44, 46 44, 33 52 Z" fill="#0F172A" />
-                                    <circle cx="50" cy="57" r="4" fill="#0F172A" />
-                                    <circle cx="70" cy="57" r="4" fill="#0F172A" />
-                                    <circle cx="51.2" cy="55.6" r="1.3" fill="#FFFFFF" />
-                                    <circle cx="71.2" cy="55.6" r="1.3" fill="#FFFFFF" />
-                                    <ellipse v-if="isHostSpeaking" cx="60" cy="70" rx="7" ry="5" fill="#BE123C"
-                                        class="host-mouth-talking" />
-                                    <path v-else d="M52 69 Q60 75 68 69" fill="none" stroke="#9F1239" stroke-width="2.5"
-                                        stroke-linecap="round" />
-                                </svg>
+                                <HostAvatar2D :avatar-key="hostConfig.avatar_key" :speaking="isHostSpeaking" />
                             </div>
 
                             <div class="flex-1 min-w-0 pr-1 text-left space-y-1">
@@ -1080,12 +1298,20 @@ const tickerItems = computed(() => {
                                         ANFITRIÓN 2D
                                     </span>
                                     <span class="text-[10px] font-bold text-sky-300 truncate">
-                                        {{ isHostSpeaking ? 'Hablando...' : 'Guía de la sala' }}
+                                        {{ isHostSpeaking ? `Hablando · ${activeHostLabel}` : activeHostLabel }}
                                     </span>
                                 </div>
                                 <p
                                     class="text-[11px] sm:text-xs font-semibold text-slate-100 leading-snug line-clamp-4">
-                                    {{ currentCircuitItem.text }}
+                                    <span
+                                        v-for="(seg, i) in (activeHostSegments.length ? activeHostSegments : currentCircuitItem.segments)"
+                                        :key="i" :class="seg.tone === 'amber'
+                                            ? 'font-black text-amber-300'
+                                            : seg.tone === 'emerald'
+                                                ? 'font-black text-emerald-300'
+                                                : ''">
+                                        {{ seg.text }}
+                                    </span>
                                 </p>
                             </div>
                         </div>
@@ -1140,7 +1366,7 @@ const tickerItems = computed(() => {
                             <div class="flex items-end justify-between gap-2">
                                 <p class="text-[11px] sm:text-xs font-black text-white line-clamp-1 drop-shadow">
                                     {{ currentCircuitItem.kind === 'ad' ? currentCircuitItem.ad.title :
-                                    currentCircuitItem.title }}
+                                        currentCircuitItem.title }}
                                 </p>
 
                                 <button v-if="currentCircuitItem.kind === 'host'" type="button"
@@ -1804,44 +2030,5 @@ const tickerItems = computed(() => {
 
 .marquee-track:hover {
     animation-play-state: paused;
-}
-
-@keyframes hostBob {
-
-    0%,
-    100% {
-        transform: translateY(0px);
-    }
-
-    50% {
-        transform: translateY(-4px);
-    }
-}
-
-@keyframes hostMouthTalk {
-
-    0%,
-    100% {
-        transform: scaleY(0.45);
-    }
-
-    50% {
-        transform: scaleY(1.15);
-    }
-}
-
-.host-idle {
-    transform-origin: center bottom;
-}
-
-.host-bob-active {
-    transform-origin: center bottom;
-    animation: hostBob 0.55s ease-in-out infinite;
-}
-
-.host-mouth-talking {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: hostMouthTalk 0.22s ease-in-out infinite;
 }
 </style>

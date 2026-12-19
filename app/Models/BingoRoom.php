@@ -38,6 +38,7 @@ class BingoRoom extends Model
         'flyer_theme',
         'flyer_bg_path',
         'flyer_config',
+        'host_config',
         'ball_type',
         'winning_patterns',
         'status',
@@ -63,6 +64,7 @@ class BingoRoom extends Model
         'prize_amount' => 'decimal:2',
         'card_price' => 'decimal:2',
         'flyer_config' => 'array',
+        'host_config' => 'array',
         'winning_patterns' => 'array',
         'paid_at' => 'datetime',
         'scheduled_at' => 'datetime',
@@ -194,3 +196,4 @@ class BingoRoom extends Model
             && in_array($this->status, ['ready', 'live']);
     }
 }
+

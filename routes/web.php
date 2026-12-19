@@ -819,6 +819,7 @@ Route::middleware(['auth', 'verified'])
         Route::get('/bingo-rooms', [BingoRoomController::class, 'index'])->name('bingo-rooms.index');
         Route::get('/bingo-rooms/create', [BingoRoomController::class, 'create'])->name('bingo-rooms.create');
         Route::post('/bingo-rooms', [BingoRoomController::class, 'store'])->name('bingo-rooms.store');
+        Route::put('/bingo-rooms/{bingoRoom}', [BingoRoomController::class, 'update'])->name('bingo-rooms.update');
         Route::delete('/bingo-rooms/{bingoRoom}', [BingoRoomController::class, 'destroy'])->name('bingo-rooms.destroy');
         Route::patch('/bingo-rooms/{bingoRoom}/reassign', [BingoRoomController::class, 'reassign'])->name('bingo-rooms.reassign');
         Route::post('/bingo-rooms/{bingoRoom}/approve-manual', [BingoRoomController::class, 'approveManualPayment'])->name('bingo-rooms.approve-manual');
@@ -829,6 +830,7 @@ Route::middleware(['auth', 'verified'])
         Route::patch('/lobby-ads/{lobbyAd}/toggle', [BingoLobbyAdController::class, 'toggleActive'])->name('lobby-ads.toggle');
         Route::delete('/lobby-ads/{lobbyAd}', [BingoLobbyAdController::class, 'destroy'])->name('lobby-ads.destroy');
     });
+
 
 /*
 ==========================================
@@ -872,7 +874,14 @@ Route::post('/bingo/rooms/{code}/reaction', [BingoLiveController::class, 'sendRe
     ->middleware('throttle:30,1')
     ->name('bingo.reaction');
 
+
+Route::post('/bingo/host-script/polish', [\App\Http\Controllers\BingoHostScriptController::class, 'polish'])
+    ->middleware('throttle:30,1')
+    ->name('bingo.host-script.polish');
+
+
 /*
+
 ==========================================
 | 5. RUTAS DE AUTENTICACIÓN (Breeze)
 ==========================================

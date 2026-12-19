@@ -2,16 +2,17 @@
 
 namespace App\Http\Controllers\SuperAdmin;
 
+use App\Contracts\AIServiceInterface;
 use App\Http\Controllers\Controller;
 use App\Models\BingoPricingRule;
 use App\Models\BingoRoom;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
+use Throwable;
 
 class BingoRoomController extends Controller
 {
@@ -56,6 +57,58 @@ class BingoRoomController extends Controller
         ]);
     }
 
+    private function normalizeHostConfig(Request $request, array $validated, ?array $existing = null): array
+    {
+        $raw = $validated['host_config'] ?? [];
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            $raw = is_array($decoded) ? $decoded : [];
+        }
+
+        $base = is_array($existing) ? $existing : [];
+        $extraRules = trim((string) (
+            $raw['extra_rules']
+            ?? $raw['extra_rules_script']
+            ?? $validated['extra_rules_script']
+            ?? $base['extra_rules']
+            ?? ''
+        ));
+
+        $prizesScript = trim((string) (
+            $raw['prizes_delivery_script']
+            ?? $validated['prizes_delivery_script']
+            ?? $base['prizes_delivery_script']
+            ?? ''
+        ));
+
+        $scheduleScript = trim((string) (
+            $raw['schedule_script']
+            ?? $validated['schedule_script']
+            ?? $base['schedule_script']
+            ?? ''
+        ));
+
+        $voiceRate = (float) ($raw['voice_rate'] ?? $base['voice_rate'] ?? 1.02);
+        $voiceRate = min(1.4, max(0.75, $voiceRate));
+
+        return [
+            'enabled' => array_key_exists('enabled', $raw)
+                ? (bool) $raw['enabled']
+                : (bool) ($base['enabled'] ?? true),
+            'avatar_key' => (string) ($raw['avatar_key'] ?? $base['avatar_key'] ?? 'classic'),
+            'include_auto_rules' => array_key_exists('include_auto_rules', $raw)
+                ? (bool) $raw['include_auto_rules']
+                : (bool) ($base['include_auto_rules'] ?? true),
+            'include_patterns' => array_key_exists('include_patterns', $raw)
+                ? (bool) $raw['include_patterns']
+                : (bool) ($base['include_patterns'] ?? true),
+            'voice_rate' => $voiceRate,
+            'prizes_delivery_script' => mb_substr($prizesScript, 0, 600),
+            'schedule_script' => mb_substr($scheduleScript, 0, 600),
+            'extra_rules' => mb_substr($extraRules, 0, 600),
+        ];
+    }
+
     public function store(Request $request)
     {
         $tarifas = BingoPricingRule::getTarifas();
@@ -80,6 +133,10 @@ class BingoRoomController extends Controller
             'flyer_theme' => ['nullable', 'string', 'max:50'],
             'flyer_bg_image' => ['nullable', 'image', 'max:4096'],
             'flyer_config' => ['nullable', 'array'],
+            'host_config' => ['nullable'],
+            'prizes_delivery_script' => ['nullable', 'string', 'max:600'],
+            'schedule_script' => ['nullable', 'string', 'max:600'],
+            'extra_rules_script' => ['nullable', 'string', 'max:600'],
             'ball_type' => ['required', 'in:75,90'],
             'winning_patterns' => ['required', 'array', 'min:1'],
             'winning_patterns.*' => ['required', 'string', 'max:80'],
@@ -127,6 +184,8 @@ class BingoRoomController extends Controller
             ? Carbon::parse($validated['scheduled_at'], config('app.timezone'))
             : null;
 
+        $hostConfig = $this->normalizeHostConfig($request, $validated);
+
         BingoRoom::create([
             'name' => $validated['name'],
             'created_by' => $request->user()->id,
@@ -152,6 +211,7 @@ class BingoRoomController extends Controller
             'flyer_theme' => $validated['flyer_theme'] ?? 'gold_red',
             'flyer_bg_path' => $flyerBgPath,
             'flyer_config' => $validated['flyer_config'] ?? null,
+            'host_config' => $hostConfig,
             'ball_type' => $validated['ball_type'],
             'winning_patterns' => array_values($validated['winning_patterns']),
             'draw_mode' => $validated['draw_mode'],
@@ -162,6 +222,109 @@ class BingoRoomController extends Controller
         ]);
 
         return redirect()->route('superadmin.bingo-rooms.index');
+    }
+
+    public function update(Request $request, BingoRoom $bingoRoom)
+    {
+        $tarifas = BingoPricingRule::getTarifas();
+        $maxRoundsAllowed = max(1, (int) ($tarifas['max_rondas_por_sala'] ?? 5));
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:150'],
+            'enable_collection_control' => ['nullable', 'boolean'],
+            'max_rounds_allowed' => ['nullable', 'integer', 'min:1', "max:{$maxRoundsAllowed}"],
+            'max_players_allowed' => ['nullable', 'integer', 'min:1'],
+            'prize_amount' => ['nullable', 'numeric', 'min:0'],
+            'prize_description' => ['nullable', 'string', 'max:255'],
+            'card_price' => ['nullable', 'numeric', 'min:0'],
+            'promo_pack_text' => ['nullable', 'string', 'max:100'],
+            'flyer_headline' => ['nullable', 'string', 'max:150'],
+            'flyer_whatsapp_copy' => ['nullable', 'string', 'max:2000'],
+            'flyer_theme' => ['nullable', 'string', 'max:50'],
+            'flyer_bg_image' => ['nullable', 'image', 'max:4096'],
+            'flyer_config' => ['nullable', 'array'],
+            'host_config' => ['nullable'],
+            'prizes_delivery_script' => ['nullable', 'string', 'max:600'],
+            'schedule_script' => ['nullable', 'string', 'max:600'],
+            'extra_rules_script' => ['nullable', 'string', 'max:600'],
+            'ball_type' => ['sometimes', 'required', 'in:75,90'],
+            'winning_patterns' => ['sometimes', 'required', 'array', 'min:1'],
+            'winning_patterns.*' => ['required', 'string', 'max:80'],
+            'draw_mode' => ['sometimes', 'required', 'in:manual,auto'],
+            'auto_draw_seconds' => ['nullable', 'integer', 'min:2', 'max:60'],
+            'announcer_voice' => ['sometimes', 'required', 'in:female,male'],
+            'scheduled_at' => ['nullable', 'date'],
+        ]);
+
+        $existingHostConfig = is_array($bingoRoom->host_config)
+            ? $bingoRoom->host_config
+            : (json_decode((string) $bingoRoom->host_config, true) ?: []);
+
+        $hostConfig = $this->normalizeHostConfig($request, $validated, $existingHostConfig);
+
+        $updatePayload = [
+            'host_config' => $hostConfig,
+        ];
+
+        foreach (
+            [
+                'name',
+                'enable_collection_control',
+                'max_rounds_allowed',
+                'max_players_allowed',
+                'prize_amount',
+                'prize_description',
+                'card_price',
+                'promo_pack_text',
+                'flyer_headline',
+                'flyer_whatsapp_copy',
+                'flyer_theme',
+                'flyer_config',
+                'ball_type',
+                'draw_mode',
+                'auto_draw_seconds',
+                'announcer_voice',
+            ] as $field
+        ) {
+            if (array_key_exists($field, $validated)) {
+                $updatePayload[$field] = $validated[$field];
+            }
+        }
+
+        if (array_key_exists('winning_patterns', $validated)) {
+            $updatePayload['winning_patterns'] = array_values($validated['winning_patterns']);
+        }
+
+        if (array_key_exists('scheduled_at', $validated)) {
+            $updatePayload['scheduled_at'] = ! empty($validated['scheduled_at'])
+                ? Carbon::parse($validated['scheduled_at'], config('app.timezone'))
+                : null;
+        }
+
+        if ($request->hasFile('flyer_bg_image')) {
+            if ($bingoRoom->flyer_bg_path) {
+                Storage::disk('public')->delete($bingoRoom->flyer_bg_path);
+            }
+            $updatePayload['flyer_bg_path'] = $request->file('flyer_bg_image')->store('flyers/backgrounds', 'public');
+        }
+
+        $bingoRoom->update($updatePayload);
+        $bingoRoom->refresh();
+
+        try {
+            broadcast(new \App\Events\BingoRoomUpdated($bingoRoom->code, [
+                'host_config' => $bingoRoom->host_config,
+                'prize_amount' => $bingoRoom->prize_amount,
+                'prize_description' => $bingoRoom->prize_description,
+                'promo_pack_text' => $bingoRoom->promo_pack_text,
+                'flyer_headline' => $bingoRoom->flyer_headline,
+                'scheduled_at' => optional($bingoRoom->scheduled_at)->toIso8601String(),
+            ]));
+        } catch (Throwable) {
+            // No bloquear el guardado si el broker WebSocket no está disponible
+        }
+
+        return redirect()->back();
     }
 
     /**
@@ -206,7 +369,6 @@ class BingoRoomController extends Controller
             $activeCards
         );
 
-        // Si la sala es interna o cortesía, aplica la ampliación sin pasar por Wompi
         if (in_array($bingoRoom->billing_type, ['internal', 'courtesy'], true)) {
             $bingoRoom->update([
                 'max_rounds_allowed' => (int) $bingoRoom->max_rounds_allowed + $extraRounds,
@@ -313,15 +475,17 @@ class BingoRoomController extends Controller
             'code' => ['nullable', 'string'],
         ]);
 
-        $apiKey = config('services.gemini.api_key');
         $prizeFormatted = '$' . number_format((float) ($validated['prize_amount'] ?? 0), 0, ',', '.') . ' COP';
         $roomCode = $validated['code'] ?? 'BLX-NUEVA';
         $joinUrl = url("/sala/{$roomCode}");
 
-        if (empty($apiKey)) {
+        $fallbackHeadline = strtoupper($validated['name']);
+        $fallbackCopy = "🎉 *¡{$validated['name']}!* 🎉\n\n💰 Premio Mayor: *{$prizeFormatted}*\n🎟️ Promo: *{$validated['promo_pack_text']}*\n🔑 Código de sala: *{$roomCode}*\n\n👉 Ingresa y asegura tus cartones aquí:\n{$joinUrl}";
+
+        if (blank(config('ai.providers.gemini.api_key'))) {
             return response()->json([
-                'headline' => strtoupper($validated['name']),
-                'whatsapp_copy' => "🎉 *¡{$validated['name']}!* 🎉\n\n💰 Premio Mayor: *{$prizeFormatted}*\n🎟️ Promo: *{$validated['promo_pack_text']}*\n🔑 Código de sala: *{$roomCode}*\n\n👉 Ingresa y asegura tus cartones aquí:\n{$joinUrl}",
+                'headline' => $fallbackHeadline,
+                'whatsapp_copy' => $fallbackCopy,
             ]);
         }
 
@@ -335,22 +499,21 @@ class BingoRoomController extends Controller
             . "- Enlace de ingreso: {$joinUrl}\n\n"
             . "Responde ÚNICAMENTE con un JSON válido con las llaves \"headline\" y \"whatsapp_copy\".";
 
-        $response = Http::post("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$apiKey}", [
-            'contents' => [
-                ['parts' => [['text' => $prompt]]],
-            ],
-            'generationConfig' => [
-                'responseMimeType' => 'application/json',
-            ],
-        ]);
+        try {
+            /** @var AIServiceInterface $ai */
+            $ai = app(AIServiceInterface::class);
+            $parsed = $ai->generateStructuredJson($prompt);
 
-        $rawText = $response->json('candidates.0.content.parts.0.text', '{}');
-        $parsed = json_decode($rawText, true);
-
-        return response()->json([
-            'headline' => $parsed['headline'] ?? strtoupper($validated['name']),
-            'whatsapp_copy' => $parsed['whatsapp_copy'] ?? "¡Te esperamos en {$validated['name']}! Entra aquí: {$joinUrl}",
-        ]);
+            return response()->json([
+                'headline' => $parsed['headline'] ?? $fallbackHeadline,
+                'whatsapp_copy' => $parsed['whatsapp_copy'] ?? $fallbackCopy,
+            ]);
+        } catch (Throwable) {
+            return response()->json([
+                'headline' => $fallbackHeadline,
+                'whatsapp_copy' => $fallbackCopy,
+            ]);
+        }
     }
 
     public function wompiCheckoutData(BingoRoom $bingoRoom)
