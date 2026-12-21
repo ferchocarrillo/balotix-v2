@@ -293,6 +293,69 @@ const submitManualOrder = () => {
     });
 };
 
+const updateOrderCards = async (order) => {
+    const currentQty = Number(order.cards_quantity) || 1;
+    const cardPrice = isCourtesyRoom.value ? 0 : (Number(props.room.card_price) || 0);
+
+    const { value: formValues } = await Swal.fire({
+        title: `Actualizar Cartones - ${order.player_name}`,
+        html: `
+            <p class="text-xs text-gray-600 mb-3">
+                Cantidad actual: <strong>${currentQty} cartón(es)</strong> •
+                Estado: <strong>${order.status}</strong>
+            </p>
+            <label class="block text-xs text-left font-semibold text-gray-700 mb-1">Nueva cantidad de cartones (1 a 4)</label>
+            <input id="swal-cards-qty" type="number" class="swal2-input" min="1" max="4" value="${currentQty}">
+            ${!isCourtesyRoom.value ? `
+                <label class="flex items-center justify-center gap-2 text-xs text-gray-700 mt-2">
+                    <input id="swal-recalc-amount" type="checkbox" checked>
+                    <span>Recalcular total según precio por cartón (${formatCOP(cardPrice)})</span>
+                </label>
+            ` : ''}
+        `,
+        focusConfirm: false,
+        showCancelButton: true,
+        confirmButtonText: 'Actualizar Cantidad',
+        cancelButtonText: 'Cancelar',
+        preConfirm: () => {
+            const qty = Number(document.getElementById('swal-cards-qty').value);
+            const recalc = !isCourtesyRoom.value
+                ? Boolean(document.getElementById('swal-recalc-amount')?.checked)
+                : false;
+
+            if (!Number.isInteger(qty) || qty < 1 || qty > 4) {
+                Swal.showValidationMessage('Ingresa una cantidad entera entre 1 y 4 cartones.');
+                return false;
+            }
+            return { cards_quantity: qty, recalculate_amount: recalc };
+        },
+    });
+
+    if (!formValues) return;
+
+    router.patch(
+        route('bingo-rooms.collection.update-cards', [props.room.id, order.id]),
+        formValues,
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                Swal.fire({
+                    toast: true,
+                    position: 'top-end',
+                    icon: 'success',
+                    title: 'Cantidad de cartones actualizada',
+                    showConfirmButton: false,
+                    timer: 2200,
+                });
+            },
+            onError: (errors) => {
+                const firstError = Object.values(errors)[0] || 'No se pudo actualizar la cantidad.';
+                Swal.fire('No se pudo actualizar', firstError, 'warning');
+            },
+        }
+    );
+};
+
 const registerAbono = async (order) => {
     const remaining = Math.max(0, Number(order.amount) - Number(order.paid_amount || 0));
     const defaultMethod = order.payment_method && order.payment_method !== 'por_definir' ? order.payment_method : 'nequi';
@@ -672,8 +735,7 @@ const riskBannerConfig = computed(() => {
 
                         <div>
                             <label class="block text-[11px] font-semibold text-slate-300">
-                                {{ manualForm.payment_status === 'pending' ? 'Nota / Compromiso de pago' : 'Comprobante / Nota'
-                                }}
+                                {{ manualForm.payment_status === 'pending' ? 'Nota / Compromiso de pago' : 'Comprobante / Nota' }}
                             </label>
                             <input v-model="manualForm.transaction_reference" type="text"
                                 :placeholder="manualForm.payment_status === 'pending' ? 'Ej: Apartado por WhatsApp, paga el viernes' : 'Ej: Ref Nequi #48291'"
@@ -761,11 +823,17 @@ const riskBannerConfig = computed(() => {
                                         <div class="text-[11px] text-slate-400">{{ order.player_phone }}</div>
                                     </td>
                                     <td class="px-4 py-3">
-                                        <div class="font-semibold">{{ order.cards_quantity }} cartón(es)</div>
-                                        <div class="text-[11px] text-slate-400">
+                                        <div class="flex items-center gap-2">
+                                            <span class="font-semibold">{{ order.cards_quantity }} cartón(es)</span>
+                                            <button type="button" @click="updateOrderCards(order)"
+                                                class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-400/30 text-[10px] font-bold transition">
+                                                ✏️ Cant.
+                                            </button>
+                                        </div>
+                                        <div class="text-[11px] text-slate-400 mt-0.5">
                                             {{ paymentMethodLabels[order.payment_method] || order.payment_method }}
                                             <span v-if="order.transaction_reference">• {{ order.transaction_reference
-                                            }}</span>
+                                                }}</span>
                                         </div>
                                     </td>
                                     <td class="px-4 py-3">
