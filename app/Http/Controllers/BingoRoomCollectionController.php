@@ -7,6 +7,7 @@ use App\Models\BingoRoom;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use ZipArchive;
 
@@ -743,19 +744,48 @@ class BingoRoomCollectionController extends Controller
             'errors' => $errors,
         ]);
     }
-    public function updateCards(Request $request, BingoRoom $bingoRoom, $order)
+    public function updateCards(Request $request, BingoRoom $bingoRoom, BingoCardOrder $order)
     {
+        abort_unless((int) $order->bingo_room_id === (int) $bingoRoom->id, 404);
+
         $validated = $request->validate([
             'cards_quantity' => ['required', 'integer', 'min:1', 'max:4'],
             'recalculate_amount' => ['nullable', 'boolean'],
         ]);
 
-        $orderModel = $bingoRoom->orders()->findOrFail($order);
+        $newQty = (int) $validated['cards_quantity'];
+        $recalc = (bool) ($validated['recalculate_amount'] ?? false);
 
-        DB::transaction(function () use ($bingoRoom, $orderModel, $validated) {
-            $newQty = (int) $validated['cards_quantity'];
-            $recalc = (bool) ($validated['recalculate_amount'] ?? false);
+        // Límite de 4 cartones por jugador en la sala (excluyendo esta orden y rechazadas)
+        $otherPlayerCards = (int) BingoCardOrder::where('bingo_room_id', $bingoRoom->id)
+            ->where('player_phone', $order->player_phone)
+            ->where('status', '!=', 'rejected')
+            ->where('id', '!=', $order->id)
+            ->sum('cards_quantity');
 
+        if (($otherPlayerCards + $newQty) > 4) {
+            $maxAllowedForOrder = max(0, 4 - $otherPlayerCards);
+
+            return back()->withErrors([
+                'cards_quantity' => "El jugador ya tiene {$otherPlayerCards} cartón(es) en otras órdenes de esta sala. Máximo permitido en esta orden: {$maxAllowedForOrder}.",
+            ]);
+        }
+
+        // Cupo total de la sala (si está configurado)
+        if ($bingoRoom->max_cards_allowed !== null) {
+            $otherRoomCards = (int) BingoCardOrder::where('bingo_room_id', $bingoRoom->id)
+                ->where('status', '!=', 'rejected')
+                ->where('id', '!=', $order->id)
+                ->sum('cards_quantity');
+
+            if (($otherRoomCards + $newQty) > (int) $bingoRoom->max_cards_allowed) {
+                return back()->withErrors([
+                    'cards_quantity' => 'Se excedería el cupo máximo de cartones habilitados para esta sala.',
+                ]);
+            }
+        }
+
+        DB::transaction(function () use ($bingoRoom, $order, $newQty, $recalc) {
             $updates = [
                 'cards_quantity' => $newQty,
             ];
@@ -765,12 +795,14 @@ class BingoRoomCollectionController extends Controller
                 $cardPrice = (float) ($bingoRoom->card_price ?? 0);
                 $updates['amount'] = $newQty * $cardPrice;
 
-                if ($orderModel->status === 'approved') {
+                if ($order->status === 'approved') {
                     $updates['paid_amount'] = $updates['amount'];
+                } elseif ($order->status === 'partial') {
+                    $updates['paid_amount'] = min((float) $order->paid_amount, $updates['amount']);
                 }
             }
 
-            $orderModel->update($updates);
+            $order->update($updates);
         });
 
         return back();
