@@ -743,4 +743,36 @@ class BingoRoomCollectionController extends Controller
             'errors' => $errors,
         ]);
     }
+    public function updateCards(Request $request, BingoRoom $bingoRoom, $order)
+    {
+        $validated = $request->validate([
+            'cards_quantity' => ['required', 'integer', 'min:1', 'max:4'],
+            'recalculate_amount' => ['nullable', 'boolean'],
+        ]);
+
+        $orderModel = $bingoRoom->orders()->findOrFail($order);
+
+        DB::transaction(function () use ($bingoRoom, $orderModel, $validated) {
+            $newQty = (int) $validated['cards_quantity'];
+            $recalc = (bool) ($validated['recalculate_amount'] ?? false);
+
+            $updates = [
+                'cards_quantity' => $newQty,
+            ];
+
+            $isCourtesy = ($bingoRoom->billing_type ?? 'paid') === 'courtesy';
+            if ($recalc && ! $isCourtesy) {
+                $cardPrice = (float) ($bingoRoom->card_price ?? 0);
+                $updates['amount'] = $newQty * $cardPrice;
+
+                if ($orderModel->status === 'approved') {
+                    $updates['paid_amount'] = $updates['amount'];
+                }
+            }
+
+            $orderModel->update($updates);
+        });
+
+        return back();
+    }
 }
