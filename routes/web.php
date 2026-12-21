@@ -847,6 +847,7 @@ Route::middleware(['auth', 'verified'])
         Route::post('/{order}/abono', [BingoRoomCollectionController::class, 'registerAbono'])->name('abono');
         Route::post('/{order}/approve', [BingoRoomCollectionController::class, 'approveOrder'])->name('approve');
         Route::post('/{order}/reject', [BingoRoomCollectionController::class, 'rejectOrder'])->name('reject');
+        Route::patch('/{order}/cards', [BingoRoomCollectionController::class, 'updateCards'])->name('update-cards');
         Route::patch('/reschedule', [BingoRoomCollectionController::class, 'reschedule'])->name('reschedule');
     });
 
