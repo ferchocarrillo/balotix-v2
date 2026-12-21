@@ -48,32 +48,58 @@ const defaultHostConfig = () => ({
     extra_rules_script: '',
 });
 
+const normalizeHostConfig = (raw) => {
+    let parsed = raw;
+    if (typeof parsed === 'string') {
+        try {
+            parsed = JSON.parse(parsed);
+        } catch {
+            parsed = {};
+        }
+    }
+    const base = parsed && typeof parsed === 'object' ? parsed : {};
+    const merged = {
+        ...defaultHostConfig(),
+        ...base,
+    };
+    merged.extra_rules = (
+        merged.extra_rules ||
+        merged.extra_rules_script ||
+        merged.custom_script ||
+        ''
+    );
+    return merged;
+};
+
+const hasCustomHostScripts = (cfg) =>
+    Boolean(
+        cfg?.prizes_delivery_script?.trim() ||
+        cfg?.schedule_script?.trim() ||
+        cfg?.extra_rules?.trim()
+    );
+
 const liveHostConfigOverride = ref(null);
+const customHostConfigCache = ref(normalizeHostConfig(props.room?.host_config));
 const hostConfigVersion = ref(0);
 
 watch(
     () => props.room?.host_config,
-    () => {
-        liveHostConfigOverride.value = null;
-        hostConfigVersion.value += 1;
-    }
+    (nextCfg) => {
+        const normalized = normalizeHostConfig(nextCfg);
+        if (hasCustomHostScripts(normalized) || !hasCustomHostScripts(customHostConfigCache.value)) {
+            customHostConfigCache.value = normalized;
+            liveHostConfigOverride.value = null;
+            hostConfigVersion.value += 1;
+        }
+    },
+    { deep: true }
 );
 
 const hostConfig = computed(() => {
-    let raw = liveHostConfigOverride.value ?? props.room?.host_config;
-    if (typeof raw === 'string') {
-        try {
-            raw = JSON.parse(raw);
-        } catch {
-            raw = {};
-        }
+    if (liveHostConfigOverride.value) {
+        return normalizeHostConfig(liveHostConfigOverride.value);
     }
-    const merged = {
-        ...defaultHostConfig(),
-        ...(raw && typeof raw === 'object' ? raw : {}),
-    };
-    merged.extra_rules = merged.extra_rules || merged.extra_rules_script || '';
-    return merged;
+    return customHostConfigCache.value;
 });
 
 const parseHostSegments = (rawText = '') => {
@@ -649,9 +675,8 @@ const countdown = computed(() => {
 
 const canEnterTable = computed(() => {
     if (props.room.status === 'finished') return false;
-    if (isCourtesyRoom.value) return true;
-    if (hasDrawnBalls.value) return true;
-    if (!targetTimestamp.value) return true;
+    if (props.room.status === 'live' || hasDrawnBalls.value) return true;
+    if (!targetTimestamp.value) return false;
     return secondsRemainingToStart.value <= PRE_OPEN_SECONDS;
 });
 
@@ -953,10 +978,11 @@ onMounted(() => {
         window.Echo.channel(`bingo.room.${props.room.code}`)
             .listen('.room.updated', (e) => {
                 if (e?.host_config) {
-                    liveHostConfigOverride.value = e.host_config;
-                    hostConfigVersion.value += 1;
-                    if (currentCircuitItem.value?.kind === 'host') {
-                        startHostTurn();
+                    const nextNorm = normalizeHostConfig(e.host_config);
+                    if (hasCustomHostScripts(nextNorm)) {
+                        liveHostConfigOverride.value = nextNorm;
+                        customHostConfigCache.value = nextNorm;
+                        hostConfigVersion.value += 1;
                     }
                 }
             })
@@ -1238,7 +1264,7 @@ const tickerItems = computed(() => {
 
             <!-- 3. CONTADOR DE TIEMPO / AVISO DE SALA -->
             <div class="bg-[#090D16] border-b border-slate-800/90 px-3 py-1">
-                <div v-if="countdown.active && !countdown.expired && !hasDrawnBalls && !isCourtesyRoom"
+                <div v-if="countdown.active && !countdown.expired && !hasDrawnBalls"
                     class="max-w-xl mx-auto flex items-center justify-between gap-2">
                     <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-400 shrink-0">
                         ⏳ Inicia en:
@@ -1509,7 +1535,7 @@ const tickerItems = computed(() => {
                                             cartón(es)</p>
                                         <p v-if="!isCourtesyRoom" class="text-[11px] text-slate-400">Valor total: {{
                                             formatCOP(localPlayerSummary.total_amount)
-                                            }}</p>
+                                        }}</p>
                                         <p v-else class="text-[11px] text-emerald-400 font-semibold">
                                             Cortesía sin cobro
                                         </p>
@@ -2032,3 +2058,4 @@ const tickerItems = computed(() => {
     animation-play-state: paused;
 }
 </style>
+
