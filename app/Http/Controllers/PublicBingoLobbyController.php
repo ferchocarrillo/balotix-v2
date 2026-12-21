@@ -207,6 +207,7 @@ class PublicBingoLobbyController extends Controller
                 'promo_pack_text' => $room->promo_pack_text ?: '1×$10k • 2×$15k • 3×$18k • 4×$20k',
                 'flyer_headline' => $room->flyer_headline,
                 'lobby_video_url' => $room->lobby_video_url,
+                'host_config' => $room->host_config,
                 'auto_start_on_countdown' => (bool) $room->auto_start_on_countdown,
                 'organizer_name' => $room->admin?->name ?? 'Organizador Oficial',
             ],
