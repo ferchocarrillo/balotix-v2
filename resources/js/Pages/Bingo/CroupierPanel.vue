@@ -60,9 +60,10 @@ const patternFilter = ref('');
 const livePoll = ref({ ...props.pollData });
 const drawing = ref(false);
 
-// Contador de jugadores conectados en vivo
+// Contador y radar de jugadores conectados en vivo
 const connectedPlayersCount = ref(Number(props.stats?.connected_players ?? props.stats?.online_players ?? 0));
 const connectedPlayersList = ref(Array.isArray(props.stats?.connected_list) ? props.stats.connected_list : []);
+const radarSortMode = ref('missing_asc'); // 'missing_asc' | 'missing_desc' | 'name'
 let presenceTimer = null;
 
 const drawMode = ref(props.room.draw_mode || 'manual');
@@ -100,6 +101,51 @@ const bingo75Rows = computed(() => [
     { letter: 'G', start: 46, end: 60 },
     { letter: 'O', start: 61, end: 75 },
 ]);
+
+const sortedConnectedPlayers = computed(() => {
+    const list = [...connectedPlayersList.value];
+
+    if (radarSortMode.value === 'name') {
+        return list.sort((a, b) =>
+            String(a.player_name || 'Jugador').localeCompare(String(b.player_name || 'Jugador'), 'es')
+        );
+    }
+
+    const dir = radarSortMode.value === 'missing_desc' ? -1 : 1;
+
+    return list.sort((a, b) => {
+        const minA = a.min_missing === null || a.min_missing === undefined ? Number.POSITIVE_INFINITY : Number(a.min_missing);
+        const minB = b.min_missing === null || b.min_missing === undefined ? Number.POSITIVE_INFINITY : Number(b.min_missing);
+
+        if (minA !== minB) {
+            return (minA - minB) * dir;
+        }
+
+        const atOneA = Number(a.cards_at_one || 0);
+        const atOneB = Number(b.cards_at_one || 0);
+        if (atOneA !== atOneB) {
+            return (atOneB - atOneA) * dir;
+        }
+
+        return String(a.player_name || 'Jugador').localeCompare(String(b.player_name || 'Jugador'), 'es');
+    });
+});
+
+const playersAtOneCount = computed(() =>
+    connectedPlayersList.value.filter((p) => Number(p.cards_at_one || 0) > 0 || Number(p.min_missing) === 1).length
+);
+
+const highConvergenceAlert = computed(() => {
+    const total = connectedPlayersList.value.length;
+    if (total < 3 || playersAtOneCount.value < 3) return false;
+    return playersAtOneCount.value / total >= 0.4;
+});
+
+const formatCardMissingSummary = (player) => {
+    const cards = Array.isArray(player?.cards_missing) ? player.cards_missing : [];
+    if (!cards.length) return 'Sin cartones';
+    return cards.map((c) => `${c.label} ${c.missing}`).join(', ');
+};
 
 const PHRASE_POOLS = {
     inicio: [
@@ -302,6 +348,7 @@ const changePattern = async (patternKey) => {
     try {
         await axios.post(route('bingo-rooms.set-pattern', props.room.id), { pattern: patternKey });
         announceActivePattern(patternKey, { broadcast: true });
+        refreshRoomPresence();
     } catch {
         Swal.fire('Error', 'No se pudo sincronizar el patrón con la sala.', 'error');
     }
@@ -350,6 +397,7 @@ const drawNextBall = async () => {
         announceBall(data.ball, { withDrawFx: true, phrase: finalPhrase });
 
         autoCountdown.value = clampAutoSeconds(autoSeconds.value);
+        refreshRoomPresence();
     } catch (err) {
         stopAutoLoop();
         Swal.fire('Atención', err.response?.data?.message || 'No se pudo sacar la balota.', 'warning');
@@ -403,6 +451,7 @@ const startNextRound = async () => {
         lastPhraseBallIndex.value = -99;
         resetRoundAudio();
         announceActivePattern(activePattern.value, { broadcast: true });
+        refreshRoomPresence();
 
         Swal.fire({
             toast: true,
@@ -558,7 +607,7 @@ const toggleWinnerPaid = async (roundNumber) => {
     }
 };
 
-// Consulta ligera cada 12s del estado de la sala y jugadores conectados en tiempo real
+// Consulta ligera cada 12s del estado de la sala, conectados y faltantes por cartón
 const refreshRoomPresence = async () => {
     if (!route().has('bingo.state')) return;
     try {
@@ -579,7 +628,7 @@ const refreshRoomPresence = async () => {
 };
 
 const showConnectedPlayersModal = () => {
-    if (!connectedPlayersList.value.length) {
+    if (!sortedConnectedPlayers.value.length) {
         Swal.fire(
             'Jugadores Conectados en Vivo',
             `Actualmente hay ${connectedPlayersCount.value} jugador(es) activo(s) en la sala de juego.`,
@@ -588,13 +637,27 @@ const showConnectedPlayersModal = () => {
         return;
     }
 
-    const itemsHtml = connectedPlayersList.value
-        .map((p) => `<li class="py-1 border-b border-slate-200 flex justify-between"><span>${p.player_name || 'Jugador'}</span><span class="font-mono text-xs">${p.player_phone || ''}</span></li>`)
+    const itemsHtml = sortedConnectedPlayers.value
+        .map((p) => {
+            const minBadge = p.min_missing !== null && p.min_missing !== undefined
+                ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-[10px] font-bold">min ${p.min_missing}</span>`
+                : '';
+            const cardsText = formatCardMissingSummary(p);
+            return `
+                <li class="py-1.5 border-b border-slate-200 flex flex-col gap-0.5">
+                    <div class="flex justify-between items-center">
+                        <span class="font-semibold text-slate-800">${p.player_name || 'Jugador'} ${minBadge}</span>
+                        <span class="font-mono text-xs text-slate-500">${p.player_phone || ''}</span>
+                    </div>
+                    <span class="font-mono text-[11px] text-slate-600">${cardsText}</span>
+                </li>
+            `;
+        })
         .join('');
 
     Swal.fire({
         title: `🟢 Conectados en Vivo (${connectedPlayersCount.value})`,
-        html: `<ul class="text-left text-sm max-h-60 overflow-y-auto">${itemsHtml}</ul>`,
+        html: `<ul class="text-left text-sm max-h-64 overflow-y-auto">${itemsHtml}</ul>`,
         confirmButtonText: 'Cerrar',
     });
 };
@@ -614,6 +677,7 @@ onMounted(() => {
                 if (e.status) roomStatus.value = e.status;
                 if (e.activePattern) activePattern.value = e.activePattern;
                 if (e.connectedPlayers !== undefined) connectedPlayersCount.value = Number(e.connectedPlayers);
+                refreshRoomPresence();
             })
             .listen('.room.updated', (e) => {
                 if (e.connectedPlayers !== undefined) connectedPlayersCount.value = Number(e.connectedPlayers);
@@ -698,13 +762,13 @@ const handleGenreChange = (newGenre) => {
                             class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 transition">
                             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
                             <span>{{ connectedPlayersCount }} conectado{{ connectedPlayersCount === 1 ? '' : 's'
-                                }}</span>
+                            }}</span>
                         </button>
                     </div>
                     <h1 class="text-xl font-black text-white mt-1">{{ room.name }}</h1>
                     <p class="text-xs text-slate-300">
                         Cartones aprobados en juego: <strong class="text-emerald-400">{{ stats.approved_cards
-                        }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
+                            }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
                             class="text-emerald-300">{{ connectedPlayersCount }}</strong> • Balotas cantadas: <strong
                             class="text-amber-300">{{ drawnBalls.length }} / {{ maxBalls }}</strong>
                     </p>
@@ -1121,7 +1185,7 @@ const handleGenreChange = (newGenre) => {
                     </div>
                 </div>
 
-                <!-- Columna Derecha: Cartón Maestro + Historial de Ganadores -->
+                <!-- Columna Derecha: Cartón Maestro + Radar de Faltantes + Historial de Ganadores -->
                 <div class="lg:col-span-7 space-y-6">
                     <div
                         class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 sm:p-5 space-y-4">
@@ -1168,6 +1232,87 @@ const handleGenreChange = (newGenre) => {
                             ]">
                                 {{ n }}
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Radar de Faltantes por Cartón (Ordenable para Locución y Auditoría) -->
+                    <div
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] overflow-hidden">
+                        <div
+                            class="px-4 py-3 border-b border-white/15 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
+                                    📡 Radar de Faltantes por Cartón
+                                </h3>
+                                <span
+                                    class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                                    A 1 casilla: {{ playersAtOneCount }}
+                                </span>
+                                <span v-if="highConvergenceAlert"
+                                    class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/20 text-rose-300 border border-rose-400/50">
+                                    ⚠️ Alta convergencia (auditar distribución)
+                                </span>
+                            </div>
+
+                            <select v-model="radarSortMode"
+                                class="rounded-lg border-white/25 bg-[#0E1525]/90 text-[11px] font-bold text-slate-200 py-1 px-2">
+                                <option value="missing_asc">Menor faltante ↑</option>
+                                <option value="missing_desc">Mayor faltante ↓</option>
+                                <option value="name">Nombre A–Z</option>
+                            </select>
+                        </div>
+
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-white/15 text-xs">
+                                <thead class="bg-[#0E1525]/90 text-slate-300 text-[10px] uppercase">
+                                    <tr>
+                                        <th class="px-4 py-2 text-left">Jugador</th>
+                                        <th class="px-4 py-2 text-left">Cartones (Faltantes)</th>
+                                        <th class="px-4 py-2 text-right">Mín.</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-white/10">
+                                    <tr v-for="player in sortedConnectedPlayers"
+                                        :key="player.player_phone || player.player_name" class="hover:bg-white/5">
+                                        <td class="px-4 py-2.5">
+                                            <p class="font-bold text-white">{{ player.player_name || 'Jugador' }}</p>
+                                            <p class="text-[10px] font-mono text-slate-400">{{ player.player_phone || ''
+                                                }}</p>
+                                        </td>
+                                        <td class="px-4 py-2.5">
+                                            <div v-if="player.cards_missing && player.cards_missing.length"
+                                                class="flex flex-wrap gap-1.5">
+                                                <span v-for="card in player.cards_missing" :key="card.label" :class="[
+                                                    'px-2 py-0.5 rounded font-mono text-[11px] font-bold border',
+                                                    card.missing === 0
+                                                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                                                        : card.missing === 1
+                                                            ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                                                            : card.missing <= 3
+                                                                ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                                                                : 'bg-slate-900/90 border-white/15 text-slate-300'
+                                                ]">
+                                                    {{ card.label }} {{ card.missing }}
+                                                </span>
+                                            </div>
+                                            <span v-else class="text-[11px] text-slate-400">Sin cartones
+                                                aprobados</span>
+                                        </td>
+                                        <td class="px-4 py-2.5 text-right font-mono font-black">
+                                            <span v-if="player.min_missing !== null && player.min_missing !== undefined"
+                                                :class="player.min_missing <= 1 ? 'text-rose-300' : player.min_missing <= 3 ? 'text-amber-300' : 'text-emerald-300'">
+                                                {{ player.min_missing }}
+                                            </span>
+                                            <span v-else class="text-slate-500">—</span>
+                                        </td>
+                                    </tr>
+                                    <tr v-if="!sortedConnectedPlayers.length">
+                                        <td colspan="3" class="px-4 py-5 text-center text-slate-400">
+                                            No hay jugadores conectados en este momento.
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
                     </div>
 

@@ -29,7 +29,9 @@ class BingoLiveController extends Controller
 
         if ($phone !== '') {
             $existingName = $entries[$phone]['player_name'] ?? null;
-            $resolvedName = ($playerName && $playerName !== 'Jugador') ? $playerName : ($existingName ?: 'Jugador');
+            $resolvedName = ($playerName && $playerName !== 'Jugador')
+                ? $playerName
+                : (($existingName && $existingName !== 'Jugador') ? $existingName : 'Jugador');
 
             $entries[$phone] = [
                 'player_phone' => $phone,
@@ -322,7 +324,20 @@ class BingoLiveController extends Controller
             ], now()->addSeconds(25));
         }
 
-        $this->touchPlayerPresence($room->id, $phone);
+        $playerName = null;
+        $entries = Cache::get("bingo_room_online_{$room->id}", []);
+        $cachedName = is_array($entries) ? ($entries[$phone]['player_name'] ?? null) : null;
+        if (! $cachedName || $cachedName === 'Jugador') {
+            $orderName = BingoCardOrder::where('bingo_room_id', $room->id)
+                ->where('player_phone', 'like', "%{$phone}%")
+                ->where('status', 'approved')
+                ->value('player_name');
+            if ($orderName) {
+                $playerName = $orderName;
+            }
+        }
+
+        $this->touchPlayerPresence($room->id, $phone, $playerName);
 
         return response()->json(['valid' => true]);
     }
@@ -336,7 +351,11 @@ class BingoLiveController extends Controller
 
         $approvedOrdersCount = $approvedOrders->count();
         $approvedCardsCount = (int) $approvedOrders->sum('cards_quantity');
-        $onlinePlayers = $this->getOnlinePlayers($bingoRoom->id);
+        $onlinePlayers = $this->enrichOnlinePlayersWithMissingCards(
+            $bingoRoom,
+            $this->getOnlinePlayers($bingoRoom->id),
+            $approvedOrders
+        );
 
         $history = collect($bingoRoom->rounds_history ?? [])->map(function ($item) {
             $item['paid'] = (bool) ($item['paid'] ?? (($item['payment_status'] ?? 'pending') === 'paid'));
@@ -1198,7 +1217,16 @@ class BingoLiveController extends Controller
     {
         $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
         $patterns = $room->winning_patterns ?? ['full_house'];
-        $onlinePlayers = $this->getOnlinePlayers($room->id);
+        $approvedOrders = $room->cardOrders()
+            ->with('room')
+            ->where('status', 'approved')
+            ->get();
+
+        $onlinePlayers = $this->enrichOnlinePlayersWithMissingCards(
+            $room,
+            $this->getOnlinePlayers($room->id),
+            $approvedOrders
+        );
 
         return response()->json([
             'status' => $room->status,
@@ -1325,5 +1353,74 @@ class BingoLiveController extends Controller
         broadcast(new BingoReactionSent($code, $payload))->toOthers();
 
         return response()->json(['ok' => true, 'reaction' => $payload], 202);
+    }
+
+    private function enrichOnlinePlayersWithMissingCards(BingoRoom $room, array $onlinePlayers, $approvedOrders = null): array
+    {
+        if (empty($onlinePlayers)) {
+            return [];
+        }
+
+        $drawnBalls = array_map('intval', $room->drawn_balls ?? []);
+        $drawnSet = array_flip($drawnBalls);
+        $ballType = (string) ($room->ball_type ?: '75');
+        $activePattern = (string) (($room->winning_patterns[0] ?? null) ?: 'full_house');
+
+        $orders = $approvedOrders ?? $room->cardOrders()
+            ->with('room')
+            ->where('status', 'approved')
+            ->get();
+
+        // Agrupar órdenes aprobadas por teléfono normalizado
+        $ordersByPhone = [];
+        foreach ($orders as $order) {
+            $order->setRelation('room', $room);
+            $normPhone = $this->normalizePhone($order->player_phone);
+            if ($normPhone !== '') {
+                $ordersByPhone[$normPhone][] = $order;
+            }
+        }
+
+        return collect($onlinePlayers)->map(function (array $player) use ($ordersByPhone, $drawnSet, $ballType, $activePattern) {
+            $phone = $this->normalizePhone($player['player_phone'] ?? '');
+            $playerOrders = $ordersByPhone[$phone] ?? [];
+
+            $resolvedName = $player['player_name'] ?? 'Jugador';
+            if ((! $resolvedName || $resolvedName === 'Jugador') && ! empty($playerOrders)) {
+                $orderName = $playerOrders[0]->player_name ?? null;
+                if ($orderName) {
+                    $resolvedName = $orderName;
+                }
+            }
+
+            $cardsMissing = [];
+            $cardIndex = 1;
+
+            foreach ($playerOrders as $order) {
+                foreach ($order->cards as $card) {
+                    $grid = is_array($card['grid'] ?? null) ? $card['grid'] : [];
+                    $missingBalls = $this->calculateMissingBallsForPattern($grid, $drawnSet, $ballType, $activePattern);
+                    $missingCount = count($missingBalls);
+
+                    $cardsMissing[] = [
+                        'label' => 'C' . $cardIndex,
+                        'serial' => $card['serial'] ?? null,
+                        'missing' => $missingCount,
+                    ];
+                    $cardIndex++;
+                }
+            }
+
+            $counts = array_column($cardsMissing, 'missing');
+            $minMissing = ! empty($counts) ? min($counts) : null;
+            $cardsAtOne = count(array_filter($counts, fn($n) => $n === 1));
+
+            $player['player_name'] = $resolvedName;
+            $player['cards_missing'] = $cardsMissing;
+            $player['min_missing'] = $minMissing;
+            $player['cards_at_one'] = $cardsAtOne;
+
+            return $player;
+        })->values()->all();
     }
 }
