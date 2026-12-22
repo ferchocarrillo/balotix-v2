@@ -72,6 +72,7 @@ const radarFilterMode = ref('auto'); // 'auto' | 'alert' | 'zero' | 'all'
 const radarSearch = ref('');
 const radarPage = ref(1);
 const expandedPhones = ref({});
+const selectedRadarPlayer = ref(null);
 let presenceTimer = null;
 
 const drawMode = ref(props.room.draw_mode || 'manual');
@@ -113,6 +114,178 @@ const bingo75Rows = computed(() => [
     { letter: 'G', start: 46, end: 60 },
     { letter: 'O', start: 61, end: 75 },
 ]);
+
+const formatBallLabel = (num, ballType = maxBalls.value) => {
+    const n = Number(num);
+    if (!Number.isFinite(n) || n <= 0) return String(num ?? '');
+    if (Number(ballType) === 90) return String(n);
+    if (n <= 15) return `B${n}`;
+    if (n <= 30) return `I${n}`;
+    if (n <= 45) return `N${n}`;
+    if (n <= 60) return `G${n}`;
+    return `O${n}`;
+};
+
+const resolvePatternKindClient = (patternKey, ballType) => {
+    const key = String(patternKey || '').toLowerCase().trim();
+    const def = patternsCatalog.value[patternKey] || patternsCatalog.value[key] || {};
+    const dynamic = String(def.dynamic || '').toLowerCase();
+
+    if (key === 'full_house' || key === 'carton_lleno' || dynamic === 'full_house') return 'full_house';
+    if (key === 'double_line' || dynamic === 'double_line') return 'double_line';
+    if (Number(ballType) === 75 && Array.isArray(def.mask) && def.mask.length === 25) return 'mask';
+    if (key === 'line' || dynamic === 'line') return 'line';
+    if (Number(ballType) === 90) return 'line';
+    return 'full_house';
+};
+
+const computeCardMissingDetails = (card) => {
+    const drawnSet = new Set((drawnBalls.value || []).map((n) => Number(n)));
+    const ballType = Number(maxBalls.value) === 90 ? 90 : 75;
+    const patternKey = activePattern.value || 'full_house';
+    const kind = resolvePatternKindClient(patternKey, ballType);
+    const grid = Array.isArray(card?.grid) ? card.grid : null;
+
+    if (!grid || !grid.length) {
+        const fallbackCount = Number(card?.missing ?? 0);
+        return {
+            count: fallbackCount,
+            balls: [],
+            rows: [],
+            hasGrid: false,
+        };
+    }
+
+    if (ballType === 90) {
+        const rows = grid.map((row, rIdx) => {
+            const nums = (Array.isArray(row) ? row : [])
+                .map((cell) => Number(cell))
+                .filter((n) => Number.isFinite(n) && n > 0 && !drawnSet.has(n));
+            return {
+                rowIndex: rIdx + 1,
+                label: `F${rIdx + 1}`,
+                balls: Array.from(new Set(nums)).sort((a, b) => a - b),
+            };
+        });
+
+        let selectedBalls = [];
+        if (kind === 'full_house') {
+            selectedBalls = rows.flatMap((r) => r.balls);
+        } else if (kind === 'double_line') {
+            const sortedRows = [...rows].sort((a, b) => a.balls.length - b.balls.length);
+            selectedBalls = [...(sortedRows[0]?.balls || []), ...(sortedRows[1]?.balls || [])];
+        } else {
+            const bestRow = [...rows].sort((a, b) => a.balls.length - b.balls.length)[0];
+            selectedBalls = bestRow?.balls || [];
+        }
+
+        const uniqueBalls = Array.from(new Set(selectedBalls)).sort((a, b) => a - b);
+        return {
+            count: uniqueBalls.length,
+            balls: uniqueBalls.map((n) => ({ ball: n, label: formatBallLabel(n, 90) })),
+            rows: kind === 'full_house' ? [] : rows,
+            hasGrid: true,
+        };
+    }
+
+    const isMarked = (val) => val === 'FREE' || val === null || val === '' || Number(val) === 0 || drawnSet.has(Number(val));
+    const def = patternsCatalog.value[patternKey] || {};
+    const mask = Array.isArray(def.mask) && def.mask.length === 25 ? def.mask : null;
+
+    let coords = [];
+    if (kind === 'mask' && mask) {
+        mask.forEach((bit, idx) => {
+            if (Number(bit) === 1) coords.push([Math.floor(idx / 5), idx % 5]);
+        });
+    } else if (kind === 'line') {
+        if (mask) {
+            mask.forEach((bit, idx) => {
+                if (Number(bit) === 1) coords.push([Math.floor(idx / 5), idx % 5]);
+            });
+        } else {
+            coords = [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]];
+        }
+    } else if (kind === 'double_line') {
+        const rowLists = [];
+        for (let r = 0; r < 5; r++) {
+            const list = [];
+            for (let c = 0; c < 5; c++) {
+                const val = grid[r]?.[c];
+                if (!isMarked(val)) list.push(Number(val));
+            }
+            rowLists.push(list);
+        }
+        rowLists.sort((a, b) => a.length - b.length);
+        const merged = Array.from(new Set([...(rowLists[0] || []), ...(rowLists[1] || [])])).sort((a, b) => a - b);
+        return {
+            count: merged.length,
+            balls: merged.map((n) => ({ ball: n, label: formatBallLabel(n, 75) })),
+            rows: [],
+            hasGrid: true,
+        };
+    } else {
+        for (let r = 0; r < 5; r++) {
+            for (let c = 0; c < 5; c++) coords.push([r, c]);
+        }
+    }
+
+    const missingNums = [];
+    for (const [r, c] of coords) {
+        const val = grid[r]?.[c];
+        if (!isMarked(val)) missingNums.push(Number(val));
+    }
+    const uniqueBalls = Array.from(new Set(missingNums)).sort((a, b) => a - b);
+
+    return {
+        count: uniqueBalls.length,
+        balls: uniqueBalls.map((n) => ({ ball: n, label: formatBallLabel(n, 75) })),
+        rows: [],
+        hasGrid: true,
+    };
+};
+
+const selectedPlayerCardsDetail = computed(() => {
+    const p = selectedRadarPlayer.value;
+    if (!p) return [];
+    const cards = Array.isArray(p.cards_missing) ? p.cards_missing : [];
+    return cards.map((card, idx) => {
+        const detail = computeCardMissingDetails(card);
+        return {
+            label: card.label || `C${idx + 1}`,
+            serial: card.serial || '—',
+            count: detail.hasGrid ? detail.count : Number(card.missing ?? 0),
+            balls: detail.balls,
+            rows: detail.rows,
+            hasGrid: detail.hasGrid,
+        };
+    });
+});
+
+const openPlayerMissingModal = (player) => {
+    selectedRadarPlayer.value = player;
+};
+
+const closePlayerMissingModal = () => {
+    selectedRadarPlayer.value = null;
+};
+
+const copyCardMissingBalls = async (cardDetail) => {
+    if (!cardDetail?.balls?.length) return;
+    const text = cardDetail.balls.map((b) => b.label).join(', ');
+    try {
+        await navigator.clipboard.writeText(text);
+        Swal.fire({
+            toast: true,
+            position: 'top-end',
+            icon: 'success',
+            title: `Copiado (${cardDetail.label}): ${text}`,
+            showConfirmButton: false,
+            timer: 2000,
+        });
+    } catch {
+        Swal.fire('Balotas faltantes', text, 'info');
+    }
+};
 
 const effectiveRadarFilter = computed(() => {
     if (radarFilterMode.value !== 'auto') return radarFilterMode.value;
@@ -695,6 +868,13 @@ const refreshRoomPresence = async () => {
             }
             if (Array.isArray(data.connected_list)) {
                 connectedPlayersList.value = data.connected_list;
+                if (selectedRadarPlayer.value) {
+                    const updated = data.connected_list.find(
+                        (item) => (item.player_phone && item.player_phone === selectedRadarPlayer.value.player_phone)
+                            || item.player_name === selectedRadarPlayer.value.player_name
+                    );
+                    if (updated) selectedRadarPlayer.value = updated;
+                }
             }
         }
     } catch {
@@ -837,13 +1017,13 @@ const handleGenreChange = (newGenre) => {
                             class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 transition">
                             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
                             <span>{{ connectedPlayersCount }} conectado{{ connectedPlayersCount === 1 ? '' : 's'
-                                }}</span>
+                            }}</span>
                         </button>
                     </div>
                     <h1 class="text-xl font-black text-white mt-1">{{ room.name }}</h1>
                     <p class="text-xs text-slate-300">
                         Cartones aprobados en juego: <strong class="text-emerald-400">{{ stats.approved_cards
-                        }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
+                            }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
                             class="text-emerald-300">{{ connectedPlayersCount }}</strong> • Balotas cantadas: <strong
                             class="text-amber-300">{{ drawnBalls.length }} / {{ maxBalls }}</strong>
                     </p>
@@ -1342,7 +1522,7 @@ const handleGenreChange = (newGenre) => {
                             <table class="min-w-full divide-y divide-white/15 text-xs">
                                 <thead class="bg-[#0E1525]/90 text-slate-300 text-[10px] uppercase">
                                     <tr>
-                                        <th class="px-4 py-2 text-left">Jugador</th>
+                                        <th class="px-4 py-2 text-left">Jugador (clic para balotas)</th>
                                         <th class="px-4 py-2 text-left">Cartones (Faltantes)</th>
                                         <th class="px-4 py-2 text-right">Mín.</th>
                                     </tr>
@@ -1351,9 +1531,15 @@ const handleGenreChange = (newGenre) => {
                                     <tr v-for="player in paginatedConnectedPlayers"
                                         :key="player.player_phone || player.player_name" class="hover:bg-white/5">
                                         <td class="px-4 py-2.5">
-                                            <p class="font-bold text-white">{{ player.player_name || 'Jugador' }}</p>
-                                            <p class="text-[10px] font-mono text-slate-400">{{ player.player_phone || ''
-                                                }}</p>
+                                            <button type="button" @click="openPlayerMissingModal(player)"
+                                                class="text-left group focus:outline-none">
+                                                <p
+                                                    class="font-bold text-white group-hover:text-amber-300 underline-offset-2 group-hover:underline">
+                                                    {{ player.player_name || 'Jugador' }}
+                                                </p>
+                                                <p class="text-[10px] font-mono text-slate-400">{{ player.player_phone
+                                                    || '' }}</p>
+                                            </button>
                                         </td>
                                         <td class="px-4 py-2.5">
                                             <div v-if="player.cards_missing && player.cards_missing.length">
@@ -1372,9 +1558,10 @@ const handleGenreChange = (newGenre) => {
                                                 </template>
                                                 <template v-else>
                                                     <div class="flex flex-wrap items-center gap-1.5">
-                                                        <span v-for="card in player.cards_missing" :key="card.label"
+                                                        <button v-for="card in player.cards_missing" :key="card.label"
+                                                            type="button" @click="openPlayerMissingModal(player)"
                                                             :class="[
-                                                                'px-2 py-0.5 rounded font-mono text-[11px] font-bold border',
+                                                                'px-2 py-0.5 rounded font-mono text-[11px] font-bold border transition hover:brightness-125',
                                                                 card.missing === 0
                                                                     ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
                                                                     : card.missing <= radarThreshold
@@ -1382,7 +1569,7 @@ const handleGenreChange = (newGenre) => {
                                                                         : 'bg-slate-900/90 border-white/15 text-slate-300'
                                                             ]">
                                                             {{ card.label }} {{ card.missing }}
-                                                        </span>
+                                                        </button>
                                                         <button v-if="compactCardBadges" type="button"
                                                             @click="togglePlayerExpanded(player)"
                                                             class="px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-white">
@@ -1416,7 +1603,7 @@ const handleGenreChange = (newGenre) => {
                             <span>
                                 Mostrando {{ paginatedConnectedPlayers.length }} de {{ sortedConnectedPlayers.length }}
                                 (pág. {{
-                                radarPage }}/{{ radarTotalPages }})
+                                    radarPage }}/{{ radarTotalPages }})
                             </span>
                             <div class="flex items-center gap-1.5">
                                 <button type="button" :disabled="radarPage <= 1" @click="radarPage -= 1"
@@ -1462,7 +1649,7 @@ const handleGenreChange = (newGenre) => {
                                             <p class="font-mono font-bold text-amber-300">{{ item.card_serial }}</p>
                                             <p class="text-[11px] text-slate-300">
                                                 {{ patternsCatalog[item.pattern]?.name || item.pattern }} • {{
-                                                item.total_balls_drawn }} balotas
+                                                    item.total_balls_drawn }} balotas
                                             </p>
                                         </td>
                                         <td class="px-4 py-3 text-right">
@@ -1492,6 +1679,97 @@ const handleGenreChange = (newGenre) => {
                             </table>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Modal de Balotas Faltantes por Jugador (75 y 90 balotas) -->
+        <div v-if="selectedRadarPlayer"
+            class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            @click.self="closePlayerMissingModal">
+            <div
+                class="w-full max-w-xl rounded-2xl border border-white/30 bg-[#0B0F19] ring-1 ring-white/40 shadow-2xl overflow-hidden">
+                <div class="px-5 py-4 border-b border-white/15 flex items-center justify-between gap-3">
+                    <div>
+                        <p class="text-[10px] font-black uppercase tracking-wider text-amber-400">
+                            Balotas Faltantes • Modo {{ maxBalls }} Balotas
+                        </p>
+                        <h3 class="text-base font-black text-white">
+                            {{ selectedRadarPlayer.player_name || 'Jugador' }}
+                            <span class="font-mono text-xs text-slate-400 ml-1">{{ selectedRadarPlayer.player_phone ||
+                                ''
+                                }}</span>
+                        </h3>
+                    </div>
+                    <button type="button" @click="closePlayerMissingModal"
+                        class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">
+                        ✕ Cerrar
+                    </button>
+                </div>
+
+                <div class="p-5 max-h-[70vh] overflow-y-auto space-y-3">
+                    <div v-for="cardDetail in selectedPlayerCardsDetail" :key="cardDetail.label + cardDetail.serial"
+                        class="rounded-xl border border-white/15 bg-[#0E1525]/90 p-3.5 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span
+                                    class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-xs font-black">
+                                    {{ cardDetail.label }}
+                                </span>
+                                <span class="font-mono text-xs text-slate-300">{{ cardDetail.serial }}</span>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span :class="[
+                                    'px-2 py-0.5 rounded font-mono text-xs font-black',
+                                    cardDetail.count === 0
+                                        ? 'bg-emerald-500/20 text-emerald-300'
+                                        : cardDetail.count <= radarThreshold
+                                            ? 'bg-amber-500/20 text-amber-300'
+                                            : 'bg-slate-800 text-slate-300'
+                                ]">
+                                    Faltan: {{ cardDetail.count }}
+                                </span>
+                                <button v-if="cardDetail.balls.length" type="button"
+                                    @click="copyCardMissingBalls(cardDetail)"
+                                    class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-white/15 text-[10px] font-bold text-sky-300">
+                                    Copiar
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-if="cardDetail.balls.length" class="flex flex-wrap gap-1.5">
+                            <span v-for="b in cardDetail.balls" :key="b.ball"
+                                class="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-200 font-mono text-xs font-black">
+                                {{ b.label }}
+                            </span>
+                        </div>
+                        <p v-else-if="cardDetail.hasGrid" class="text-xs text-emerald-300 font-semibold">
+                            ¡Sin balotas faltantes para este patrón!
+                        </p>
+                        <p v-else class="text-xs text-slate-400">
+                            El payload actual no incluye la grilla del cartón; solo se muestra el conteo ({{
+                            cardDetail.count
+                            }}).
+                        </p>
+
+                        <div v-if="maxBalls === 90 && cardDetail.rows.length"
+                            class="pt-2 border-t border-white/10 space-y-1">
+                            <p class="text-[10px] font-black uppercase text-slate-400">Desglose por fila (90 balotas)
+                            </p>
+                            <div v-for="row in cardDetail.rows" :key="row.label"
+                                class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span class="font-mono font-bold text-indigo-300 w-6">{{ row.label }}:</span>
+                                <span v-if="row.balls.length" class="font-mono text-slate-200">
+                                    {{ row.balls.join(', ') }}
+                                </span>
+                                <span v-else class="text-emerald-300 font-semibold">Completa</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p v-if="!selectedPlayerCardsDetail.length" class="text-xs text-slate-400 text-center py-4">
+                        Este jugador no tiene cartones aprobados registrados en el radar.
+                    </p>
                 </div>
             </div>
         </div>

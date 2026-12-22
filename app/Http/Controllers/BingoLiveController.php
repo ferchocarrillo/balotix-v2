@@ -493,6 +493,34 @@ class BingoLiveController extends Controller
         return $allowed;
     }
 
+    private function formatMissingBallsForRoom(array $missingBalls, string $ballType): array
+    {
+        $nums = array_values(array_unique(array_map('intval', $missingBalls)));
+        sort($nums);
+
+        if ($ballType === '90') {
+            return array_map(fn(int $n) => [
+                'ball' => $n,
+                'label' => (string) $n,
+            ], $nums);
+        }
+
+        return array_map(function (int $n): array {
+            $letter = match (true) {
+                $n <= 15 => 'B',
+                $n <= 30 => 'I',
+                $n <= 45 => 'N',
+                $n <= 60 => 'G',
+                default => 'O',
+            };
+
+            return [
+                'ball' => $n,
+                'label' => $letter . $n,
+            ];
+        }, $nums);
+    }
+
     /**
      * @param \Illuminate\Support\Collection<int, \App\Models\BingoCardOrder>|iterable<int, \App\Models\BingoCardOrder> $approvedOrders
      */
@@ -1339,6 +1367,8 @@ class BingoLiveController extends Controller
                         'label' => 'C' . $cardIndex,
                         'serial' => $card['serial'] ?? null,
                         'missing' => $missingCount,
+                        'missing_balls' => $this->formatMissingBallsForRoom($missingBalls, $ballType),
+                        'grid' => $grid,
                     ];
                     $cardIndex++;
                 }
