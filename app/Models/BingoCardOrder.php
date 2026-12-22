@@ -78,10 +78,21 @@ class BingoCardOrder extends Model
         return (int) ($this->attributes['cards_quantity'] ?? 1);
     }
 
+    private function currentRoundNumber(): int
+    {
+        return max(1, (int) ($this->room?->current_round ?? 1));
+    }
+
     public function getSwapCacheKey(): string
     {
-        $round = max(1, (int) ($this->room?->current_round ?? 1));
+        $round = $this->currentRoundNumber();
         return "balotix_card_swap_{$this->bingo_room_id}_{$this->id}_r{$round}";
+    }
+
+    private function getRoomCardSetsCacheKey(): string
+    {
+        $round = $this->currentRoundNumber();
+        return "balotix_room_card_sets_{$this->bingo_room_id}_r{$round}";
     }
 
     public function getSwapState(): array
@@ -212,6 +223,9 @@ class BingoCardOrder extends Model
         return true;
     }
 
+    /**
+     * @return array<int, array<string, mixed>>
+     */
     public function getCardsAttribute(): array
     {
         $count = max(1, (int) $this->card_count);
@@ -221,7 +235,7 @@ class BingoCardOrder extends Model
         $maxShared = $ballType === 90 ? 9 : 13;
 
         $existingSets = [];
-        $cacheSetsKey = "balotix_room_card_sets_{$this->bingo_room_id}";
+        $cacheSetsKey = $this->getRoomCardSetsCacheKey();
         $cachedRoomSets = Cache::get($cacheSetsKey, []);
         if (is_array($cachedRoomSets)) {
             foreach ($cachedRoomSets as $key => $numSet) {
@@ -403,7 +417,6 @@ class BingoCardOrder extends Model
         $colRemaining = array_map(fn(array $nums) => count($nums), $colNumbers);
         $colCursor = array_fill(0, 9, 0);
 
-        // Ordenar columnas de mayor a menor cantidad de números para asignar primero las más cargadas
         $colsByLoad = range(0, 8);
         usort($colsByLoad, function (int $a, int $b) use ($colRemaining) {
             return ($colRemaining[$b] <=> $colRemaining[$a]) ?: ($a <=> $b);
@@ -415,19 +428,17 @@ class BingoCardOrder extends Model
                 continue;
             }
 
-            // Filas disponibles (con cupo restante < 5) que aún no tengan número en esta columna
             $availableRows = array_values(array_filter(
                 [0, 1, 2],
                 fn(int $r) => $rowRemaining[$r] > 0 && $grid[$r][$c] === null
             ));
 
-            // Priorizar filas que tengan más cupo libre para balancear las 3 filas a 5 números
             usort($availableRows, function (int $rA, int $rB) use ($rowRemaining) {
-                return ($rowRemaining[$rB] <=> $rowRemaining[$rA]) ?: (mt_rand(0, 1) ? -1 : 1);
+                return ($rowRemaining[$rB] <=> $rowRemaining[$rA]) ?: ($rA <=> $rB);
             });
 
             $chosenRows = array_slice($availableRows, 0, $neededInCol);
-            sort($chosenRows); // Mantener orden vertical ascendente de los números de la columna
+            sort($chosenRows);
 
             foreach ($chosenRows as $r) {
                 $val = $colNumbers[$c][$colCursor[$c]] ?? null;

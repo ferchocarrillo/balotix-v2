@@ -65,6 +65,17 @@ class BingoLiveController extends Controller
         return preg_replace('/\D+/', '', (string) $phone) ?? '';
     }
 
+    private function getApprovedOrdersForPhone(BingoRoom $room, string $phone)
+    {
+        return BingoCardOrder::with('room')
+            ->where('bingo_room_id', $room->id)
+            ->where('player_phone', 'like', "%{$phone}%")
+            ->where('status', 'approved')
+            ->get()
+            ->filter(fn(BingoCardOrder $o) => $this->normalizePhone($o->player_phone) === $phone)
+            ->values();
+    }
+
     public function play(Request $request, string $code)
     {
         $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
@@ -96,11 +107,7 @@ class BingoLiveController extends Controller
                     ], now()->addSeconds(25));
                 }
 
-                $orders = BingoCardOrder::with('room')
-                    ->where('bingo_room_id', $room->id)
-                    ->where('player_phone', 'like', "%{$phone}%")
-                    ->where('status', 'approved')
-                    ->get();
+                $orders = $this->getApprovedOrdersForPhone($room, $phone);
 
                 if ($orders->isNotEmpty()) {
                     $playerName = $orders->first()->player_name ?? 'Jugador';
@@ -220,12 +227,7 @@ class BingoLiveController extends Controller
             $excludeNumber = $num;
         }
 
-        $orders = BingoCardOrder::with('room')
-            ->where('bingo_room_id', $room->id)
-            ->where('player_phone', 'like', "%{$phone}%")
-            ->where('status', 'approved')
-            ->get()
-            ->filter(fn(BingoCardOrder $o) => $this->normalizePhone($o->player_phone) === $phone);
+        $orders = $this->getApprovedOrdersForPhone($room, $phone);
 
         if ($orders->isEmpty()) {
             return response()->json([
@@ -252,7 +254,7 @@ class BingoLiveController extends Controller
                 $targetOrder->setRelation('room', $room);
             }
 
-            $updatedState = $targetOrder->applyTemporarySwap(
+            $targetOrder->applyTemporarySwap(
                 reason: $reason,
                 targetCardId: $targetCardId,
                 includeNumber: $includeNumber,
@@ -264,7 +266,6 @@ class BingoLiveController extends Controller
                 $totalSwaps += (int) ($order->getSwapState()['swap_count'] ?? 0);
             }
         } else {
-            // Cambiar todos los cartones del jugador en la sala
             foreach ($orders as $order) {
                 $order->setRelation('room', $room);
                 $updatedState = $order->applyTemporarySwap(
@@ -328,10 +329,7 @@ class BingoLiveController extends Controller
         $entries = Cache::get("bingo_room_online_{$room->id}", []);
         $cachedName = is_array($entries) ? ($entries[$phone]['player_name'] ?? null) : null;
         if (! $cachedName || $cachedName === 'Jugador') {
-            $orderName = BingoCardOrder::where('bingo_room_id', $room->id)
-                ->where('player_phone', 'like', "%{$phone}%")
-                ->where('status', 'approved')
-                ->value('player_name');
+            $orderName = $this->getApprovedOrdersForPhone($room, $phone)->first()?->player_name;
             if ($orderName) {
                 $playerName = $orderName;
             }
@@ -385,55 +383,49 @@ class BingoLiveController extends Controller
         return $catalog[$patternKey] ?? $catalog[$key] ?? null;
     }
 
-    /**
-     * Normaliza el tipo de objetivo para 90 balotas ('line' | 'double_line' | 'full_house')
-     * sin importar si la clave se llama 'double_line', 'double_line_horizontal', etc.
-     */
-    private function resolve90BallMode(string $patternKey): string
+    private function resolvePatternKind(string $patternKey, string $ballType): string
     {
         $key = strtolower(trim($patternKey));
-        $def = $this->getPatternDefinition($key);
+        $def = $this->getPatternDefinition($patternKey);
         $dynamic = strtolower((string) ($def['dynamic'] ?? ''));
 
-        if (
-            $key === 'full_house' ||
-            $key === 'carton_lleno' ||
-            $dynamic === 'full_house' ||
-            str_contains($key, 'full') ||
-            str_contains($key, 'lleno')
-        ) {
+        if ($key === 'full_house' || $key === 'carton_lleno' || $dynamic === 'full_house') {
             return 'full_house';
         }
 
-        if (
-            $key === 'double_line' ||
-            $dynamic === 'double_line' ||
-            str_contains($key, 'double') ||
-            str_contains($key, 'doble')
-        ) {
+        if ($dynamic === 'double_line' || $key === 'double_line') {
             return 'double_line';
         }
 
-        return 'line';
+        if ($dynamic === 'line' || $key === 'line') {
+            return 'line';
+        }
+
+        if (is_array($def['mask'] ?? null) && count($def['mask']) === 25) {
+            return 'mask';
+        }
+
+        if ($ballType === '90') {
+            return 'line';
+        }
+
+        return 'full_house';
     }
 
-    /**
-     * Solo para 75 balotas: extrae las columnas (0..4 => B..O) activas en la máscara del patrón.
-     * En 90 balotas o patrones dinámicos/full_house devuelve todas las balotas (1..maxBalls).
-     */
     private function getAllowedBallsForPattern(string $patternKey, int $maxBalls): array
     {
         $all = range(1, $maxBalls);
 
-        if ($maxBalls !== 75 || $patternKey === 'full_house') {
+        if ($maxBalls !== 75) {
+            return $all;
+        }
+
+        $kind = $this->resolvePatternKind($patternKey, '75');
+        if ($kind !== 'mask') {
             return $all;
         }
 
         $def = $this->getPatternDefinition($patternKey);
-        if (! $def || ! empty($def['dynamic'])) {
-            return $all;
-        }
-
         $mask = $def['mask'] ?? null;
         if (! is_array($mask) || count($mask) !== 25) {
             return $all;
@@ -442,8 +434,7 @@ class BingoLiveController extends Controller
         $activeCols = [];
         foreach ($mask as $idx => $bit) {
             if ((int) $bit === 1) {
-                $col = $idx % 5;
-                $activeCols[$col] = true;
+                $activeCols[$idx % 5] = true;
             }
         }
 
@@ -463,12 +454,16 @@ class BingoLiveController extends Controller
         return $allowed;
     }
 
+    /**
+     * @param \Illuminate\Support\Collection<int, \App\Models\BingoCardOrder>|iterable<int, \App\Models\BingoCardOrder> $approvedOrders
+     */
     private function buildAuditStats(BingoRoom $room, $approvedOrders): array
+
     {
         $drawnBalls = array_map('intval', $room->drawn_balls ?? []);
         $drawnSet = array_flip($drawnBalls);
-        $activePattern = $room->winner_summary['pattern']
-            ?? ($room->winning_patterns[0] ?? 'full_house');
+        $activePattern = (string) ($room->winner_summary['pattern']
+            ?? ($room->winning_patterns[0] ?? 'full_house'));
         $officialWinnerSerial = $room->winner_summary['card_serial'] ?? null;
         $ballType = (string) ($room->ball_type ?: '75');
 
@@ -509,9 +504,7 @@ class BingoLiveController extends Controller
             }
         }
 
-        return [
-            'summary' => $summary,
-        ];
+        return ['summary' => $summary];
     }
 
     private function calculateMissingBallsForPattern(array $grid, array $drawnSet, string $ballType, string $pattern): array
@@ -521,11 +514,10 @@ class BingoLiveController extends Controller
         }
 
         $isMarked = fn($val) => $val === 'FREE' || $val === null || $val === '' || (int) $val === 0 || isset($drawnSet[(int) $val]);
+        $kind = $this->resolvePatternKind($pattern, $ballType);
 
         if ($ballType === '90') {
-            $mode = $this->resolve90BallMode($pattern);
-
-            if ($mode === 'full_house') {
+            if ($kind === 'full_house') {
                 $missing = [];
                 foreach ($grid as $row) {
                     foreach ($row as $cell) {
@@ -537,23 +529,7 @@ class BingoLiveController extends Controller
                 return $missing;
             }
 
-            if ($mode === 'double_line') {
-                $rowMissingList = [];
-                foreach ($grid as $row) {
-                    $missing = [];
-                    foreach ($row as $cell) {
-                        if ($cell !== null && $cell !== '' && (int) $cell > 0 && ! isset($drawnSet[(int) $cell])) {
-                            $missing[] = (int) $cell;
-                        }
-                    }
-                    $rowMissingList[] = $missing;
-                }
-                usort($rowMissingList, fn($a, $b) => count($a) <=> count($b));
-                return array_merge($rowMissingList[0] ?? [], $rowMissingList[1] ?? []);
-            }
-
-            // Por defecto en 90 balotas: línea (fila más cercana)
-            $bestMissing = null;
+            $rowMissingList = [];
             foreach ($grid as $row) {
                 $missing = [];
                 foreach ($row as $cell) {
@@ -561,14 +537,17 @@ class BingoLiveController extends Controller
                         $missing[] = (int) $cell;
                     }
                 }
-                if ($bestMissing === null || count($missing) < count($bestMissing)) {
-                    $bestMissing = $missing;
-                }
+                $rowMissingList[] = $missing;
             }
-            return $bestMissing ?? [];
+            usort($rowMissingList, fn($a, $b) => count($a) <=> count($b));
+
+            if ($kind === 'double_line') {
+                return array_values(array_unique(array_merge($rowMissingList[0] ?? [], $rowMissingList[1] ?? [])));
+            }
+
+            return $rowMissingList[0] ?? [];
         }
 
-        // Lógica para 75 balotas (grilla 5x5)
         $collectMissingFromCoords = function (array $coords) use ($grid, $isMarked): array {
             $missing = [];
             foreach ($coords as [$r, $c]) {
@@ -580,9 +559,7 @@ class BingoLiveController extends Controller
             return array_values(array_unique($missing));
         };
 
-        $def = $this->getPatternDefinition($pattern);
-
-        if (($def['dynamic'] ?? null) === 'line' || $pattern === 'line') {
+        if ($kind === 'line') {
             $candidateLines = [];
 
             for ($i = 0; $i < 5; $i++) {
@@ -616,7 +593,7 @@ class BingoLiveController extends Controller
             return $bestMissing ?? [];
         }
 
-        if (($def['dynamic'] ?? null) === 'double_line' || str_contains(strtolower($pattern), 'double')) {
+        if ($kind === 'double_line') {
             $rowMissingList = [];
             for ($r = 0; $r < 5; $r++) {
                 $rowCoords = [];
@@ -626,28 +603,16 @@ class BingoLiveController extends Controller
                 $rowMissingList[] = $collectMissingFromCoords($rowCoords);
             }
             usort($rowMissingList, fn($a, $b) => count($a) <=> count($b));
-            return array_merge($rowMissingList[0] ?? [], $rowMissingList[1] ?? []);
+            return array_values(array_unique(array_merge($rowMissingList[0] ?? [], $rowMissingList[1] ?? [])));
         }
 
-        if ($def && is_array($def['mask'] ?? null) && count($def['mask']) === 25) {
+        if ($kind === 'mask') {
+            $def = $this->getPatternDefinition($pattern);
             $coords = [];
             foreach ($def['mask'] as $idx => $bit) {
                 if ((int) $bit === 1) {
                     $coords[] = [intdiv($idx, 5), $idx % 5];
                 }
-            }
-            return $collectMissingFromCoords($coords);
-        }
-
-        if ($pattern === 'four_corners') {
-            return $collectMissingFromCoords([[0, 0], [0, 4], [4, 0], [4, 4]]);
-        }
-
-        if ($pattern === 'letter_x') {
-            $coords = [];
-            for ($i = 0; $i < 5; $i++) {
-                $coords[] = [$i, $i];
-                $coords[] = [$i, 4 - $i];
             }
             return $collectMissingFromCoords($coords);
         }
@@ -683,9 +648,7 @@ class BingoLiveController extends Controller
             $pattern
         ));
 
-        return response()->json([
-            'active_pattern' => $pattern,
-        ]);
+        return response()->json(['active_pattern' => $pattern]);
     }
 
     public function startRoom(BingoRoom $bingoRoom)
@@ -781,7 +744,6 @@ class BingoLiveController extends Controller
         $nextPaidState = ! $currentlyPaid;
         $isPrivateRoom = $bingoRoom->billing_type !== 'internal' || (float) ($bingoRoom->prize_amount ?? 0) > 0;
 
-        // Si se marca como PAGADO en sala privada o con premio, exigir soporte de pago
         if ($nextPaidState && $isPrivateRoom) {
             $validated = $request->validate([
                 'payment_proof' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
@@ -805,7 +767,9 @@ class BingoLiveController extends Controller
             $currentItem['payment_status'] = 'paid';
             $currentItem['paid_at'] = now()->format('Y-m-d H:i:s');
             $currentItem['payment_proof_path'] = $proofPath;
-            $currentItem['payment_proof_url'] = Storage::disk('public')->url($proofPath);
+            /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
+            $disk = Storage::disk('public');
+            $currentItem['payment_proof_url'] = $disk->url($proofPath);
             $currentItem['payment_reference'] = $validated['payment_reference'] ?? null;
         } elseif ($nextPaidState) {
             $currentItem['paid'] = true;
@@ -922,11 +886,7 @@ class BingoLiveController extends Controller
             }
 
             $phone = $this->normalizePhone($validated['player_phone']);
-            $orders = BingoCardOrder::with('room')
-                ->where('bingo_room_id', $room->id)
-                ->where('player_phone', 'like', "%{$phone}%")
-                ->where('status', 'approved')
-                ->get();
+            $orders = $this->getApprovedOrdersForPhone($room, $phone);
 
             $matchedOrder = null;
             $matchedCard = null;
@@ -1019,14 +979,14 @@ class BingoLiveController extends Controller
             }
 
             foreach ($patterns as $patternKey) {
-                $mode = $this->resolve90BallMode($patternKey);
-                if ($mode === 'line' && $completedRows >= 1) {
+                $kind = $this->resolvePatternKind($patternKey, '90');
+                if ($kind === 'line' && $completedRows >= 1) {
                     return true;
                 }
-                if ($mode === 'double_line' && $completedRows >= 2) {
+                if ($kind === 'double_line' && $completedRows >= 2) {
                     return true;
                 }
-                if ($mode === 'full_house' && $completedRows >= 3) {
+                if ($kind === 'full_house' && $completedRows >= 3) {
                     return true;
                 }
             }
@@ -1034,11 +994,10 @@ class BingoLiveController extends Controller
             return false;
         }
 
-        // Validación 75 balotas (5x5)
         foreach ($patterns as $patternKey) {
-            $def = $this->getPatternDefinition($patternKey);
+            $kind = $this->resolvePatternKind($patternKey, '75');
 
-            if ($patternKey === 'full_house') {
+            if ($kind === 'full_house') {
                 $allMarked = true;
                 for ($r = 0; $r < 5; $r++) {
                     for ($c = 0; $c < 5; $c++) {
@@ -1054,7 +1013,7 @@ class BingoLiveController extends Controller
                 continue;
             }
 
-            if (($def['dynamic'] ?? null) === 'line' || $patternKey === 'line') {
+            if ($kind === 'line') {
                 for ($i = 0; $i < 5; $i++) {
                     $rowWin = true;
                     $colWin = true;
@@ -1079,7 +1038,7 @@ class BingoLiveController extends Controller
                 continue;
             }
 
-            if (($def['dynamic'] ?? null) === 'double_line' || str_contains(strtolower($patternKey), 'double')) {
+            if ($kind === 'double_line') {
                 $completedRows = 0;
                 for ($r = 0; $r < 5; $r++) {
                     $rowOk = true;
@@ -1099,7 +1058,8 @@ class BingoLiveController extends Controller
                 continue;
             }
 
-            if ($def && is_array($def['mask'] ?? null) && count($def['mask']) === 25) {
+            if ($kind === 'mask') {
+                $def = $this->getPatternDefinition($patternKey);
                 $maskOk = true;
                 foreach ($def['mask'] as $idx => $bit) {
                     if ((int) $bit === 1) {
@@ -1112,29 +1072,6 @@ class BingoLiveController extends Controller
                     }
                 }
                 if ($maskOk) {
-                    return true;
-                }
-                continue;
-            }
-
-            if ($patternKey === 'four_corners') {
-                if ($isMarked($grid[0][0] ?? null) && $isMarked($grid[0][4] ?? null) && $isMarked($grid[4][0] ?? null) && $isMarked($grid[4][4] ?? null)) {
-                    return true;
-                }
-            }
-
-            if ($patternKey === 'letter_x') {
-                $diag1 = true;
-                $diag2 = true;
-                for ($i = 0; $i < 5; $i++) {
-                    if (! $isMarked($grid[$i][$i] ?? null)) {
-                        $diag1 = false;
-                    }
-                    if (! $isMarked($grid[$i][4 - $i] ?? null)) {
-                        $diag2 = false;
-                    }
-                }
-                if ($diag1 && $diag2) {
                     return true;
                 }
             }
@@ -1187,11 +1124,7 @@ class BingoLiveController extends Controller
         ]);
 
         $phone = $this->normalizePhone($validated['player_phone']);
-
-        $hasApprovedCards = BingoCardOrder::where('bingo_room_id', $room->id)
-            ->where('player_phone', 'like', "%{$phone}%")
-            ->where('status', 'approved')
-            ->exists();
+        $hasApprovedCards = $this->getApprovedOrdersForPhone($room, $phone)->isNotEmpty();
 
         if (! $hasApprovedCards) {
             return response()->json([
@@ -1281,7 +1214,6 @@ class BingoLiveController extends Controller
     public function sendReaction(Request $request, string $code)
     {
         $allowed = [
-            // Reacciones base del frontend
             'por_fin_una',
             'apura',
             'caliente',
@@ -1313,9 +1245,8 @@ class BingoLiveController extends Controller
             'aguacate',
             'lechon',
             'mamando',
-            'travieso',
-
-            // Claves anteriores por compatibilidad
+            'cerca',
+            'detencion',
             'a_una',
             'casi',
             'fuego_azul',
@@ -1325,8 +1256,6 @@ class BingoLiveController extends Controller
             'confianza',
             'misterio',
             'es_mio',
-
-            // Avisos rápidos de faltantes
             'faltan_5',
             'faltan_4',
             'faltan_3',
@@ -1371,7 +1300,6 @@ class BingoLiveController extends Controller
             ->where('status', 'approved')
             ->get();
 
-        // Agrupar órdenes aprobadas por teléfono normalizado
         $ordersByPhone = [];
         foreach ($orders as $order) {
             $order->setRelation('room', $room);
