@@ -152,287 +152,6 @@ const openSwapModal = (defaultScope = 'single') => {
     showSwapModal.value = true;
 };
 
-const shuffleArray = (arr) => {
-    const copy = [...arr];
-    for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
-};
-
-const pickRandomFromPool = (pool, count) => shuffleArray(pool).slice(0, count);
-
-const hasTripleConsecutive = (sortedNums) => {
-    for (let i = 0; i <= sortedNums.length - 3; i++) {
-        if (
-            sortedNums[i + 1] === sortedNums[i] + 1 &&
-            sortedNums[i + 2] === sortedNums[i] + 2
-        ) {
-            return true;
-        }
-    }
-    return false;
-};
-
-const extractAdjacentPairs = (sortedNums) => {
-    const pairs = [];
-    for (let i = 0; i < sortedNums.length - 1; i++) {
-        if (sortedNums[i + 1] === sortedNums[i] + 1) {
-            pairs.push(`${sortedNums[i]}-${sortedNums[i + 1]}`);
-        }
-    }
-    return pairs;
-};
-
-const pickSpreadColumnNumbers = ({
-    pool,
-    count,
-    colKey,
-    usedPairsSet,
-    mustIncludeNum = null,
-    allowConsecutive = true,
-}) => {
-    const cleanPool = Array.from(new Set(pool)).filter(
-        (n) => Number.isInteger(n) && n >= 1
-    );
-    const validMustInclude =
-        mustIncludeNum !== null && cleanPool.includes(mustIncludeNum)
-            ? mustIncludeNum
-            : null;
-
-    if (cleanPool.length <= count) {
-        return [...cleanPool].sort((a, b) => a - b);
-    }
-
-    const MAX_ATTEMPTS = 140;
-    let fallbackCandidate = null;
-
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        const picked = new Set();
-        if (validMustInclude !== null) {
-            picked.add(validMustInclude);
-        }
-
-        const shuffled = shuffleArray(cleanPool);
-        for (const num of shuffled) {
-            if (picked.size >= count) break;
-            if (picked.has(num)) continue;
-
-            if (!allowConsecutive) {
-                const hasAdj = Array.from(picked).some(
-                    (existing) => Math.abs(existing - num) === 1
-                );
-                if (hasAdj) continue;
-            }
-
-            picked.add(num);
-        }
-
-        if (picked.size < count) {
-            for (const num of shuffled) {
-                if (picked.size >= count) break;
-                picked.add(num);
-            }
-        }
-
-        const sorted = Array.from(picked).sort((a, b) => a - b);
-        if (hasTripleConsecutive(sorted)) continue;
-
-        const pairs = extractAdjacentPairs(sorted);
-        if (!allowConsecutive && pairs.length > 0) continue;
-        if (allowConsecutive && pairs.length > 1) continue;
-
-        if (!fallbackCandidate) {
-            fallbackCandidate = sorted;
-        }
-
-        const repeatsAnyPair = pairs.some((p) => usedPairsSet.has(`${colKey}:${p}`));
-        if (!repeatsAnyPair) {
-            for (const p of pairs) {
-                usedPairsSet.add(`${colKey}:${p}`);
-            }
-            return sorted;
-        }
-    }
-
-    if (fallbackCandidate) {
-        for (const p of extractAdjacentPairs(fallbackCandidate)) {
-            usedPairsSet.add(`${colKey}:${p}`);
-        }
-        return fallbackCandidate;
-    }
-
-    return shuffleArray(cleanPool).slice(0, count).sort((a, b) => a - b);
-};
-
-const regenerateCardGridLocally = (
-    card,
-    { luckyNum = null, dislikedNum = null, usedPairsSet = new Set() } = {}
-) => {
-    const is90 = Number(props.room.ball_type) === 90;
-    const maxBall = is90 ? 90 : 75;
-    const excluded = new Set();
-    if (dislikedNum && dislikedNum >= 1 && dislikedNum <= maxBall) {
-        excluded.add(dislikedNum);
-    }
-
-    if (is90) {
-        const colsRanges = [
-            [1, 9],
-            [10, 19],
-            [20, 29],
-            [30, 39],
-            [40, 49],
-            [50, 59],
-            [60, 69],
-            [70, 79],
-            [80, 90],
-        ];
-
-        const colPools = colsRanges.map(([start, end], cIdx) => {
-            const list = [];
-            for (let n = start; n <= end; n++) {
-                if (!excluded.has(n)) list.push(n);
-            }
-            const safeLucky =
-                luckyNum &&
-                    !excluded.has(luckyNum) &&
-                    ((cIdx === 0 && luckyNum <= 9) ||
-                        (cIdx > 0 && Math.min(8, Math.floor((luckyNum - 10) / 10)) === cIdx))
-                    ? luckyNum
-                    : null;
-
-            const picked = pickSpreadColumnNumbers({
-                pool: list,
-                count: 3,
-                colKey: `90c${cIdx}`,
-                usedPairsSet,
-                mustIncludeNum: safeLucky,
-                allowConsecutive: Math.random() < 0.45,
-            });
-
-            // Garantizar hasta 3 números válidos por columna si el pool lo permite
-            if (picked.length < 3) {
-                const used = new Set(picked);
-                for (const n of shuffleArray(list)) {
-                    if (picked.length >= 3) break;
-                    if (!used.has(n)) {
-                        used.add(n);
-                        picked.push(n);
-                    }
-                }
-            }
-
-            return picked.slice(0, 3).sort((a, b) => a - b);
-        });
-
-        const grid = [
-            Array(9).fill(null),
-            Array(9).fill(null),
-            Array(9).fill(null),
-        ];
-
-        const colUsage = Array(9).fill(0);
-
-        for (let r = 0; r < 3; r++) {
-            const eligibleCols = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter(
-                (c) => colUsage[c] < 3 && colPools[c][colUsage[c]] !== undefined && colPools[c][colUsage[c]] !== null
-            );
-
-            const chosenCols = pickRandomFromPool(eligibleCols, 5);
-
-            for (const c of chosenCols) {
-                const num = colPools[c][colUsage[c]];
-                grid[r][c] = num;
-                colUsage[c] += 1;
-            }
-
-            // Respaldo: si alguna fila quedó con menos de 5 números, completar con columnas libres
-            const rowCount = () => grid[r].filter((v) => v !== null && v !== undefined).length;
-            if (rowCount() < 5) {
-                for (let c = 0; c < 9 && rowCount() < 5; c++) {
-                    if (grid[r][c] === null && colUsage[c] < 3 && colPools[c][colUsage[c]] != null) {
-                        grid[r][c] = colPools[c][colUsage[c]];
-                        colUsage[c] += 1;
-                    }
-                }
-            }
-        }
-
-        return { ...card, grid };
-    }
-
-    const colBounds = [
-        [1, 15],
-        [16, 30],
-        [31, 45],
-        [46, 60],
-        [61, 75],
-    ];
-    const colLetters = ['B', 'I', 'N', 'G', 'O'];
-
-    const colsData = colBounds.map(([start, end], cIdx) => {
-        const pool = [];
-        for (let n = start; n <= end; n++) {
-            if (!excluded.has(n)) pool.push(n);
-        }
-        const needed = cIdx === 2 ? 4 : 5;
-        const safeLucky =
-            luckyNum &&
-                !excluded.has(luckyNum) &&
-                Math.min(4, Math.floor((luckyNum - 1) / 15)) === cIdx
-                ? luckyNum
-                : null;
-
-        return pickSpreadColumnNumbers({
-            pool,
-            count: needed,
-            colKey: `75${colLetters[cIdx]}`,
-            usedPairsSet,
-            mustIncludeNum: safeLucky,
-            allowConsecutive: Math.random() < 0.5,
-        });
-    });
-
-    const grid = [];
-    for (let r = 0; r < 5; r++) {
-        const row = [];
-        for (let c = 0; c < 5; c++) {
-            if (r === 2 && c === 2) {
-                row.push('FREE');
-            } else if (c === 2) {
-                const idx = r < 2 ? r : r - 1;
-                row.push(colsData[c][idx] ?? (r * 5 + c + 1));
-            } else {
-                row.push(colsData[c][r] ?? (r * 5 + c + 1));
-            }
-        }
-        grid.push(row);
-    }
-
-    return { ...card, grid };
-};
-
-const applyLocalCardSwap = (isChangingAll, luckyNum, dislikedNum) => {
-    const usedPairsSet = new Set();
-    localCards.value = localCards.value.map((card) => {
-        const matchesTarget =
-            isChangingAll || Number(card.id) === Number(swapTargetCardId.value);
-        return matchesTarget
-            ? regenerateCardGridLocally(card, { luckyNum, dislikedNum, usedPairsSet })
-            : card;
-    });
-    showSwapModal.value = false;
-    Swal.fire(
-        '¡Cartones actualizados!',
-        isChangingAll
-            ? 'Todos tus cartones fueron renovados para esta ronda.'
-            : 'Tu cartón fue renovado para esta ronda.',
-        'success'
-    );
-};
-
 const submitCardSwap = async () => {
     if (!isSwapWindowOpen.value || swappingCard.value || localCards.value.length === 0) return;
 
@@ -459,34 +178,37 @@ const submitCardSwap = async () => {
     const phoneClean = (props.playerPhone || phoneLookup.value || '').replace(/\D+/g, '');
 
     try {
-        if (route().has('bingo.swap-card')) {
-            const { data } = await axios.post(route('bingo.swap-card', props.room.code), {
-                player_phone: phoneClean,
-                tab_token: tabToken.value,
-                round: currentRound.value,
-                scope: isChangingAll ? 'all' : 'single',
-                reason: swapReason.value,
-                card_id: isChangingAll ? null : (swapTargetCardId.value || null),
-                lucky_number: luckyNum,
-                disliked_number: dislikedNum,
-                unlimited: true,
-            });
-
-            if (Array.isArray(data?.cards) && data.cards.length > 0) {
-                localCards.value = data.cards;
-                showSwapModal.value = false;
-                Swal.fire(
-                    '¡Cartones actualizados!',
-                    data.message || (isChangingAll ? 'Se generaron todos tus cartones.' : 'Se generó tu nuevo cartón.'),
-                    'success'
-                );
-                return;
-            }
+        if (!route().has('bingo.swap-card')) {
+            Swal.fire('No disponible', 'El servicio de cambio de cartón no está habilitado.', 'warning');
+            return;
         }
 
-        applyLocalCardSwap(isChangingAll, luckyNum, dislikedNum);
-    } catch {
-        applyLocalCardSwap(isChangingAll, luckyNum, dislikedNum);
+        const { data } = await axios.post(route('bingo.swap-card', props.room.code), {
+            player_phone: phoneClean,
+            tab_token: tabToken.value,
+            round: currentRound.value,
+            all: isChangingAll,
+            reason: swapReason.value,
+            card_id: isChangingAll ? null : (swapTargetCardId.value || null),
+            lucky_number: luckyNum,
+            disliked_number: dislikedNum,
+        });
+
+        if (Array.isArray(data?.cards) && data.cards.length > 0) {
+            localCards.value = data.cards;
+            showSwapModal.value = false;
+            Swal.fire(
+                '¡Cartones actualizados!',
+                data.message || (isChangingAll ? 'Se generaron todos tus cartones.' : 'Se generó tu nuevo cartón.'),
+                'success'
+            );
+            return;
+        }
+
+        Swal.fire('Atención', data?.message || 'No se pudo actualizar el cartón.', 'warning');
+    } catch (err) {
+        const msg = err.response?.data?.message || 'No se pudo cambiar el cartón en el servidor.';
+        Swal.fire('Atención', msg, 'warning');
     } finally {
         swappingCard.value = false;
     }
@@ -533,7 +255,8 @@ const EMOJI_BASE_OPTIONS = [
     { key: 'aguacate', emoji: '🥑', label: 'no sea tan aguacate' },
     { key: 'lechon', emoji: '🐷', label: 'hoy comere lechon' },
     { key: 'mamando', emoji: '🐄', label: 'mamando' },
-    { key: 'travieso', emoji: '😈', label: 'me siento travieso' },
+    { key: 'cerca', emoji: '🚧', label: 'pero ni cerca' },
+    { key: 'detencion', emoji: '👮', label: 'nada me detendra' },
 ];
 
 const MISSING_COUNTDOWN_OPTIONS = [
@@ -1393,14 +1116,18 @@ const resolve90BallMode = () => {
     return 'line';
 };
 
-const getRemainingCellsCount = (card) => {
+// Cálculo unificado: con useDrawn=true coincide 1:1 con BingoLiveController::calculateMissingBallsForPattern
+const computeMissingCellsForCard = (card, { useDrawn = false } = {}) => {
     const grid = card.grid;
     if (!Array.isArray(grid)) return 0;
 
-    const isMarked = (val) => {
-        if (val === 'FREE' || val === null || val === undefined || val === '') return true;
+    const isHit = (val) => {
+        if (val === 'FREE' || val === null || val === undefined || val === '' || Number(val) === 0) {
+            return true;
+        }
         const num = Number(val);
-        return !Number.isNaN(num) && Boolean(manualMarks.value[`${card.id}_${num}`]);
+        if (Number.isNaN(num)) return false;
+        return useDrawn ? drawnSet.value.has(num) : Boolean(manualMarks.value[`${card.id}_${num}`]);
     };
 
     if (maxBalls.value === 90) {
@@ -1411,7 +1138,7 @@ const getRemainingCellsCount = (card) => {
             for (const row of grid) {
                 if (!Array.isArray(row)) continue;
                 for (const cell of row) {
-                    if (cell !== null && cell !== undefined && cell !== '' && !isMarked(cell)) {
+                    if (cell !== null && cell !== undefined && cell !== '' && Number(cell) > 0 && !isHit(cell)) {
                         totalMissing++;
                     }
                 }
@@ -1425,7 +1152,7 @@ const getRemainingCellsCount = (card) => {
                 if (!Array.isArray(row)) continue;
                 let missing = 0;
                 for (const cell of row) {
-                    if (cell !== null && cell !== undefined && cell !== '' && !isMarked(cell)) {
+                    if (cell !== null && cell !== undefined && cell !== '' && Number(cell) > 0 && !isHit(cell)) {
                         missing++;
                     }
                 }
@@ -1440,7 +1167,7 @@ const getRemainingCellsCount = (card) => {
             if (!Array.isArray(row)) continue;
             let missing = 0;
             for (const cell of row) {
-                if (cell !== null && cell !== undefined && cell !== '' && !isMarked(cell)) {
+                if (cell !== null && cell !== undefined && cell !== '' && Number(cell) > 0 && !isHit(cell)) {
                     missing++;
                 }
             }
@@ -1458,7 +1185,7 @@ const getRemainingCellsCount = (card) => {
             if (mask[idx]) {
                 const r = Math.floor(idx / 5);
                 const c = idx % 5;
-                if (!isMarked(grid[r]?.[c])) {
+                if (!isHit(grid[r]?.[c])) {
                     missing++;
                 }
             }
@@ -1473,8 +1200,8 @@ const getRemainingCellsCount = (card) => {
             let rowMissing = 0;
             let colMissing = 0;
             for (let j = 0; j < 5; j++) {
-                if (!isMarked(grid[i]?.[j])) rowMissing++;
-                if (!isMarked(grid[j]?.[i])) colMissing++;
+                if (!isHit(grid[i]?.[j])) rowMissing++;
+                if (!isHit(grid[j]?.[i])) colMissing++;
             }
             minMissing = Math.min(minMissing, rowMissing, colMissing);
         }
@@ -1482,8 +1209,8 @@ const getRemainingCellsCount = (card) => {
         let diag1Missing = 0;
         let diag2Missing = 0;
         for (let i = 0; i < 5; i++) {
-            if (!isMarked(grid[i]?.[i])) diag1Missing++;
-            if (!isMarked(grid[i]?.[4 - i])) diag2Missing++;
+            if (!isHit(grid[i]?.[i])) diag1Missing++;
+            if (!isHit(grid[i]?.[4 - i])) diag2Missing++;
         }
 
         minMissing = Math.min(minMissing, diag1Missing, diag2Missing);
@@ -1495,7 +1222,7 @@ const getRemainingCellsCount = (card) => {
         for (let r = 0; r < 5; r++) {
             let missing = 0;
             for (let c = 0; c < 5; c++) {
-                if (!isMarked(grid[r]?.[c])) missing++;
+                if (!isHit(grid[r]?.[c])) missing++;
             }
             rowCounts.push(missing);
         }
@@ -1507,13 +1234,19 @@ const getRemainingCellsCount = (card) => {
     for (let idx = 0; idx < 25; idx++) {
         const r = Math.floor(idx / 5);
         const c = idx % 5;
-        if (!isMarked(grid[r]?.[c])) {
+        if (!isHit(grid[r]?.[c])) {
             missing++;
         }
     }
 
     return missing;
 };
+
+// Faltantes reales según balotas sorteadas (idéntico al radar del croupier)
+const getActualMissingCellsCount = (card) => computeMissingCellsForCard(card, { useDrawn: true });
+
+// Faltantes según marcas manuales del jugador (para habilitar el botón ¡CANTAR BINGO!)
+const getRemainingCellsCount = (card) => computeMissingCellsForCard(card, { useDrawn: false });
 
 const checkCardComplete = (card) => getRemainingCellsCount(card) === 0;
 
@@ -1528,7 +1261,7 @@ const cardRemainingStats = computed(() => {
     return localCards.value.map((card, index) => ({
         id: card.id,
         label: `Cartón ${index + 1}`,
-        missing: getRemainingCellsCount(card),
+        missing: getActualMissingCellsCount(card),
     }));
 });
 
@@ -2083,7 +1816,7 @@ onUnmounted(() => {
                         </p>
                         <p class="text-xs text-slate-200">
                             Serás redirigido en <strong class="font-mono text-amber-300 text-sm">{{ redirectCountdown
-                                }}s</strong>.
+                            }}s</strong>.
                         </p>
                     </div>
                     <button type="button" @click="goToAdZone"
@@ -2286,7 +2019,7 @@ onUnmounted(() => {
                                 </span>
                                 <span v-else
                                     class="px-1.5 py-0.5 rounded bg-slate-900/90 border border-white/20 text-[10px] text-amber-300 shrink-0">
-                                    Faltan: {{ getRemainingCellsCount(card) }}
+                                    Faltan: {{ getActualMissingCellsCount(card) }}
                                 </span>
                             </div>
 
@@ -2501,7 +2234,7 @@ onUnmounted(() => {
                                 +{{ getUnmarkedMatchesCount(card) }}
                             </span>
                             <span v-else class="text-amber-300">
-                                -{{ getRemainingCellsCount(card) }}
+                                {{ getActualMissingCellsCount(card) }}
                             </span>
                         </div>
 
