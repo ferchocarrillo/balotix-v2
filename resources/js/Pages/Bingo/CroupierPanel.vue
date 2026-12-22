@@ -9,6 +9,7 @@ import Swal from 'sweetalert2';
 
 const MIN_AUTO_SECONDS = 10;
 const MAX_AUTO_SECONDS = 30;
+const RADAR_PAGE_SIZE = 50;
 
 const clampAutoSeconds = (val) => {
     const n = Number(val);
@@ -29,6 +30,8 @@ const props = defineProps({
                 missing_1: 0,
                 missing_2: 0,
                 missing_3_plus: 0,
+                radar_threshold: 5,
+                cards_near_threshold: 0,
             },
         }),
     },
@@ -63,7 +66,12 @@ const drawing = ref(false);
 // Contador y radar de jugadores conectados en vivo
 const connectedPlayersCount = ref(Number(props.stats?.connected_players ?? props.stats?.online_players ?? 0));
 const connectedPlayersList = ref(Array.isArray(props.stats?.connected_list) ? props.stats.connected_list : []);
+const radarThreshold = ref(Number(props.auditStats?.summary?.radar_threshold ?? 5));
 const radarSortMode = ref('missing_asc'); // 'missing_asc' | 'missing_desc' | 'name'
+const radarFilterMode = ref('auto'); // 'auto' | 'alert' | 'zero' | 'all'
+const radarSearch = ref('');
+const radarPage = ref(1);
+const expandedPhones = ref({});
 let presenceTimer = null;
 
 const drawMode = ref(props.room.draw_mode || 'manual');
@@ -90,6 +98,10 @@ watch(autoSeconds, (val) => {
     }
 });
 
+watch([radarFilterMode, radarSearch, radarSortMode], () => {
+    radarPage.value = 1;
+});
+
 const maxBalls = computed(() => Number(props.room.ball_type || 75));
 const allNumbers = computed(() => Array.from({ length: maxBalls.value }, (_, i) => i + 1));
 const lastBall = computed(() => (drawnBalls.value.length ? drawnBalls.value[drawnBalls.value.length - 1] : null));
@@ -102,18 +114,58 @@ const bingo75Rows = computed(() => [
     { letter: 'O', start: 61, end: 75 },
 ]);
 
+const effectiveRadarFilter = computed(() => {
+    if (radarFilterMode.value !== 'auto') return radarFilterMode.value;
+    return connectedPlayersList.value.length > 50 ? 'alert' : 'all';
+});
+
+const playersAlertCount = computed(() =>
+    connectedPlayersList.value.filter((p) => {
+        if (Number(p.cards_near_threshold || 0) > 0) return true;
+        return p.min_missing !== null && p.min_missing !== undefined && Number(p.min_missing) <= radarThreshold.value;
+    }).length
+);
+
+const playersAtZeroCount = computed(() =>
+    connectedPlayersList.value.filter((p) => Number(p.min_missing) === 0).length
+);
+
+const compactCardBadges = computed(() => connectedPlayersList.value.length > 30);
+
 const sortedConnectedPlayers = computed(() => {
-    const list = [...connectedPlayersList.value];
+    const q = radarSearch.value.trim().toLowerCase();
+    const mode = effectiveRadarFilter.value;
+
+    const filtered = connectedPlayersList.value.filter((p) => {
+        if (q) {
+            const name = String(p.player_name || '').toLowerCase();
+            const phone = String(p.player_phone || '').toLowerCase();
+            const serialMatch = Array.isArray(p.cards_missing)
+                && p.cards_missing.some((c) => String(c.serial || '').toLowerCase().includes(q));
+            if (!name.includes(q) && !phone.includes(q) && !serialMatch) {
+                return false;
+            }
+        }
+
+        const minM = p.min_missing === null || p.min_missing === undefined ? null : Number(p.min_missing);
+        if (mode === 'zero') {
+            return minM === 0;
+        }
+        if (mode === 'alert') {
+            return Number(p.cards_near_threshold || 0) > 0 || (minM !== null && minM <= radarThreshold.value);
+        }
+        return true;
+    });
 
     if (radarSortMode.value === 'name') {
-        return list.sort((a, b) =>
+        return filtered.sort((a, b) =>
             String(a.player_name || 'Jugador').localeCompare(String(b.player_name || 'Jugador'), 'es')
         );
     }
 
     const dir = radarSortMode.value === 'missing_desc' ? -1 : 1;
 
-    return list.sort((a, b) => {
+    return filtered.sort((a, b) => {
         const minA = a.min_missing === null || a.min_missing === undefined ? Number.POSITIVE_INFINITY : Number(a.min_missing);
         const minB = b.min_missing === null || b.min_missing === undefined ? Number.POSITIVE_INFINITY : Number(b.min_missing);
 
@@ -121,15 +173,36 @@ const sortedConnectedPlayers = computed(() => {
             return (minA - minB) * dir;
         }
 
-        const atOneA = Number(a.cards_at_one || 0);
-        const atOneB = Number(b.cards_at_one || 0);
-        if (atOneA !== atOneB) {
-            return (atOneB - atOneA) * dir;
+        const nearA = Number(a.cards_near_threshold || 0);
+        const nearB = Number(b.cards_near_threshold || 0);
+        if (nearA !== nearB) {
+            return (nearB - nearA) * dir;
         }
 
         return String(a.player_name || 'Jugador').localeCompare(String(b.player_name || 'Jugador'), 'es');
     });
 });
+
+const radarTotalPages = computed(() => Math.max(1, Math.ceil(sortedConnectedPlayers.value.length / RADAR_PAGE_SIZE)));
+
+const paginatedConnectedPlayers = computed(() => {
+    const pageSafe = Math.min(radarPage.value, radarTotalPages.value);
+    const start = (pageSafe - 1) * RADAR_PAGE_SIZE;
+    return sortedConnectedPlayers.value.slice(start, start + RADAR_PAGE_SIZE);
+});
+
+const togglePlayerExpanded = (player) => {
+    const key = player.player_phone || player.player_name;
+    expandedPhones.value = {
+        ...expandedPhones.value,
+        [key]: !expandedPhones.value[key],
+    };
+};
+
+const isPlayerExpanded = (player) => {
+    const key = player.player_phone || player.player_name;
+    return Boolean(expandedPhones.value[key]);
+};
 
 const playersAtOneCount = computed(() =>
     connectedPlayersList.value.filter((p) => Number(p.cards_at_one || 0) > 0 || Number(p.min_missing) === 1).length
@@ -296,7 +369,6 @@ const broadcastAudioCue = async ({ fx = null, phrase = null } = {}) => {
     }
 };
 
-// Locución del patrón activo en consola y envío a sala
 const announceActivePattern = (patternKey = activePattern.value, { broadcast = true } = {}) => {
     const patternName = patternsCatalog.value[patternKey]?.name || patternKey;
     const phraseObj = {
@@ -618,6 +690,9 @@ const refreshRoomPresence = async () => {
             } else if (data.online_players !== undefined) {
                 connectedPlayersCount.value = Number(data.online_players);
             }
+            if (data.radar_threshold !== undefined) {
+                radarThreshold.value = Number(data.radar_threshold);
+            }
             if (Array.isArray(data.connected_list)) {
                 connectedPlayersList.value = data.connected_list;
             }
@@ -638,6 +713,7 @@ const showConnectedPlayersModal = () => {
     }
 
     const itemsHtml = sortedConnectedPlayers.value
+        .slice(0, 200)
         .map((p) => {
             const minBadge = p.min_missing !== null && p.min_missing !== undefined
                 ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-mono text-[10px] font-bold">min ${p.min_missing}</span>`
@@ -756,19 +832,18 @@ const handleGenreChange = (newGenre) => {
                                 === 1 ? '' : 's' }})
                         </span>
 
-                        <!-- INDICADOR DE USUARIOS CONECTADOS EN VIVO -->
                         <button type="button" @click="showConnectedPlayersModal"
                             title="Ver usuarios conectados en la sala"
                             class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 transition">
                             <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
                             <span>{{ connectedPlayersCount }} conectado{{ connectedPlayersCount === 1 ? '' : 's'
-                            }}</span>
+                                }}</span>
                         </button>
                     </div>
                     <h1 class="text-xl font-black text-white mt-1">{{ room.name }}</h1>
                     <p class="text-xs text-slate-300">
                         Cartones aprobados en juego: <strong class="text-emerald-400">{{ stats.approved_cards
-                            }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
+                        }}</strong> ({{ stats.approved_orders }} órdenes) • Jugadores conectados: <strong
                             class="text-emerald-300">{{ connectedPlayersCount }}</strong> • Balotas cantadas: <strong
                             class="text-amber-300">{{ drawnBalls.length }} / {{ maxBalls }}</strong>
                     </p>
@@ -776,7 +851,6 @@ const handleGenreChange = (newGenre) => {
 
                 <div class="flex flex-wrap items-center gap-2">
                     <template v-if="roomStatus !== 'finished'">
-                        <!-- Interruptor Local de Música en Consola -->
                         <button type="button" @click="toggleRoomMusic" :disabled="togglingMusic"
                             :title="roomMusicEnabled ? 'Desactivar música en consola' : 'Activar música en consola'"
                             :class="[
@@ -857,21 +931,18 @@ const handleGenreChange = (newGenre) => {
                 </span>
             </div>
 
-            <!-- ========================================================= -->
-            <!-- VISTA DE RESULTADOS POST-PARTIDA (CUANDO STATUS = FINISHED) -->
-            <!-- ========================================================= -->
+            <!-- VISTA DE RESULTADOS POST-PARTIDA -->
             <template v-if="roomStatus === 'finished'">
-                <!-- Tarjetas de Estadísticas de Cierre -->
                 <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
                     <div
-                        class="rounded-2xl border border-emerald-400/50 bg-emerald-950/60 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-4">
+                        class="rounded-2xl border border-emerald-400/50 bg-emerald-950/60 backdrop-blur-md ring-1 ring-white/80 p-4">
                         <p class="text-[11px] font-bold uppercase text-emerald-300">Ganador Único</p>
                         <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.has_winner || 0 }}</p>
                         <p class="text-[11px] text-emerald-200/80">Primero en cantar ¡Bingo!</p>
                     </div>
 
                     <div
-                        class="rounded-2xl border border-teal-400/50 bg-teal-950/60 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-4">
+                        class="rounded-2xl border border-teal-400/50 bg-teal-950/60 backdrop-blur-md ring-1 ring-white/80 p-4">
                         <p class="text-[11px] font-bold uppercase text-teal-300">Sin Cantar a Tiempo</p>
                         <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.completed_unclaimed || 0 }}
                         </p>
@@ -879,21 +950,21 @@ const handleGenreChange = (newGenre) => {
                     </div>
 
                     <div
-                        class="rounded-2xl border border-amber-400/50 bg-amber-950/60 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-4">
+                        class="rounded-2xl border border-amber-400/50 bg-amber-950/60 backdrop-blur-md ring-1 ring-white/80 p-4">
                         <p class="text-[11px] font-bold uppercase text-amber-300">A 1 Balota</p>
                         <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.missing_1 || 0 }}</p>
                         <p class="text-[11px] text-amber-200/80">Faltó 1 número</p>
                     </div>
 
                     <div
-                        class="rounded-2xl border border-sky-400/50 bg-sky-950/60 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.10)] p-4">
+                        class="rounded-2xl border border-sky-400/50 bg-sky-950/60 backdrop-blur-md ring-1 ring-white/80 p-4">
                         <p class="text-[11px] font-bold uppercase text-sky-300">A 2 Balotas</p>
                         <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.missing_2 || 0 }}</p>
                         <p class="text-[11px] text-sky-200/80">Faltaron 2 números</p>
                     </div>
 
                     <div
-                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_20px_rgba(255,255,255,0.12)] p-4 col-span-2 sm:col-span-1">
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 p-4 col-span-2 sm:col-span-1">
                         <p class="text-[11px] font-bold uppercase text-slate-300">A 3+ Balotas</p>
                         <p class="text-2xl font-black text-white mt-1">{{ auditStats.summary.missing_3_plus || 0 }}</p>
                         <p class="text-[11px] text-slate-400">
@@ -902,10 +973,9 @@ const handleGenreChange = (newGenre) => {
                     </div>
                 </div>
 
-                <!-- Cartón Maestro y Control de Pago de Premio -->
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
                     <div
-                        class="lg:col-span-7 rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 sm:p-5 space-y-4">
+                        class="lg:col-span-7 rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 p-4 sm:p-5 space-y-4">
                         <div class="flex items-center justify-between border-b border-white/15 pb-3">
                             <h3 class="text-xs font-black uppercase tracking-wider text-white">
                                 Cartón Maestro Final ({{ maxBalls }} Balotas)
@@ -954,7 +1024,7 @@ const handleGenreChange = (newGenre) => {
                     </div>
 
                     <div
-                        class="lg:col-span-5 rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] overflow-hidden">
+                        class="lg:col-span-5 rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 overflow-hidden">
                         <div class="px-4 py-3 border-b border-white/15 flex items-center justify-between">
                             <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
                                 🏆 Ganador Oficial por Ronda (Control de Pago)
@@ -973,8 +1043,7 @@ const handleGenreChange = (newGenre) => {
                                 </thead>
                                 <tbody class="divide-y divide-white/10">
                                     <tr v-for="item in roundsHistory" :key="item.round" class="hover:bg-white/5">
-                                        <td class="px-4 py-3 font-mono font-black text-indigo-300">
-                                            R{{ item.round }}
+                                        <td class="px-4 py-3 font-mono font-black text-indigo-300">R{{ item.round }}
                                         </td>
                                         <td class="px-4 py-3">
                                             <p class="font-bold text-white">{{ item.player_name }}</p>
@@ -985,8 +1054,7 @@ const handleGenreChange = (newGenre) => {
                                             <div class="inline-flex items-center justify-end gap-1.5">
                                                 <button v-if="item.paid && item.payment_proof_url" type="button"
                                                     @click="viewPaymentProof(item)"
-                                                    class="px-2.5 py-1.5 rounded-lg font-bold text-[11px] border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 transition"
-                                                    title="Ver soporte de pago">
+                                                    class="px-2.5 py-1.5 rounded-lg font-bold text-[11px] border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 transition">
                                                     Ver soporte
                                                 </button>
                                                 <button type="button" @click="toggleWinnerPaid(item.round)" :class="[
@@ -1007,21 +1075,17 @@ const handleGenreChange = (newGenre) => {
                 </div>
             </template>
 
-            <!-- ========================================================= -->
-            <!-- VISTA EN VIVO (CONSOLA CROUPIER ACTIVA)                    -->
-            <!-- ========================================================= -->
+            <!-- VISTA EN VIVO -->
             <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <!-- Columna Izquierda: Patrón Activo, Tómbola y Ambiente -->
                 <div class="lg:col-span-5 space-y-5">
                     <div
-                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 space-y-3">
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 p-4 space-y-3">
                         <div class="flex items-center justify-between gap-2">
                             <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
                                 1. Patrón Activo (Ronda {{ currentRound }})
                             </h3>
                             <div class="flex items-center gap-2">
                                 <button type="button" @click="announceActivePattern(activePattern, { broadcast: true })"
-                                    title="Repetir por voz la figura actual a toda la sala"
                                     class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[10px] font-black text-amber-300 transition">
                                     📢 Anunciar Figura
                                 </button>
@@ -1065,9 +1129,8 @@ const handleGenreChange = (newGenre) => {
                         </div>
                     </div>
 
-                    <!-- Tómbola -->
                     <div
-                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-5 text-center space-y-4">
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 p-5 text-center space-y-4">
                         <div class="flex items-center justify-between">
                             <h3 class="text-xs font-black uppercase tracking-wider text-slate-300">
                                 2. Tómbola ({{ drawnBalls.length }} / {{ maxBalls }})
@@ -1133,9 +1196,8 @@ const handleGenreChange = (newGenre) => {
                         </div>
                     </div>
 
-                    <!-- Frases de Ambiente, Música y Efectos FX -->
                     <div
-                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 space-y-3">
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 p-4 space-y-3">
                         <div class="flex items-center justify-between gap-2">
                             <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
                                 🎙️ Ambiente, Música y Efectos
@@ -1185,10 +1247,9 @@ const handleGenreChange = (newGenre) => {
                     </div>
                 </div>
 
-                <!-- Columna Derecha: Cartón Maestro + Radar de Faltantes + Historial de Ganadores -->
                 <div class="lg:col-span-7 space-y-6">
                     <div
-                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] p-4 sm:p-5 space-y-4">
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 p-4 sm:p-5 space-y-4">
                         <div class="flex items-center justify-between border-b border-white/15 pb-3">
                             <h3 class="text-xs font-black uppercase tracking-wider text-white">
                                 Cartón Maestro de Control ({{ maxBalls }} Balotas)
@@ -1235,9 +1296,9 @@ const handleGenreChange = (newGenre) => {
                         </div>
                     </div>
 
-                    <!-- Radar de Faltantes por Cartón (Ordenable para Locución y Auditoría) -->
+                    <!-- Radar de Faltantes por Cartón (Umbral Dinámico + Escala) -->
                     <div
-                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] overflow-hidden">
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 overflow-hidden">
                         <div
                             class="px-4 py-3 border-b border-white/15 flex flex-wrap items-center justify-between gap-2">
                             <div class="flex flex-wrap items-center gap-2">
@@ -1246,20 +1307,35 @@ const handleGenreChange = (newGenre) => {
                                 </h3>
                                 <span
                                     class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500/20 text-amber-300 border border-amber-400/40">
-                                    A 1 casilla: {{ playersAtOneCount }}
+                                    Alerta (&le; {{ radarThreshold }}): {{ playersAlertCount }}
+                                </span>
+                                <span v-if="playersAtZeroCount > 0"
+                                    class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+                                    Listos (0): {{ playersAtZeroCount }}
                                 </span>
                                 <span v-if="highConvergenceAlert"
                                     class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500/20 text-rose-300 border border-rose-400/50">
-                                    ⚠️ Alta convergencia (auditar distribución)
+                                    ⚠️ Alta convergencia
                                 </span>
                             </div>
 
-                            <select v-model="radarSortMode"
-                                class="rounded-lg border-white/25 bg-[#0E1525]/90 text-[11px] font-bold text-slate-200 py-1 px-2">
-                                <option value="missing_asc">Menor faltante ↑</option>
-                                <option value="missing_desc">Mayor faltante ↓</option>
-                                <option value="name">Nombre A–Z</option>
-                            </select>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <input v-model="radarSearch" type="text" placeholder="Buscar jugador / serial..."
+                                    class="rounded-lg border-white/20 bg-[#0E1525]/90 text-[11px] text-white py-1 px-2 w-36" />
+                                <select v-model="radarFilterMode"
+                                    class="rounded-lg border-white/25 bg-[#0E1525]/90 text-[11px] font-bold text-slate-200 py-1 px-2">
+                                    <option value="auto">Auto (&gt;50 alerta)</option>
+                                    <option value="alert">Alerta (&le; {{ radarThreshold }})</option>
+                                    <option value="zero">Listos (0)</option>
+                                    <option value="all">Todos</option>
+                                </select>
+                                <select v-model="radarSortMode"
+                                    class="rounded-lg border-white/25 bg-[#0E1525]/90 text-[11px] font-bold text-slate-200 py-1 px-2">
+                                    <option value="missing_asc">Menor faltante ↑</option>
+                                    <option value="missing_desc">Mayor faltante ↓</option>
+                                    <option value="name">Nombre A–Z</option>
+                                </select>
+                            </div>
                         </div>
 
                         <div class="overflow-x-auto">
@@ -1272,7 +1348,7 @@ const handleGenreChange = (newGenre) => {
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-white/10">
-                                    <tr v-for="player in sortedConnectedPlayers"
+                                    <tr v-for="player in paginatedConnectedPlayers"
                                         :key="player.player_phone || player.player_name" class="hover:bg-white/5">
                                         <td class="px-4 py-2.5">
                                             <p class="font-bold text-white">{{ player.player_name || 'Jugador' }}</p>
@@ -1280,45 +1356,83 @@ const handleGenreChange = (newGenre) => {
                                                 }}</p>
                                         </td>
                                         <td class="px-4 py-2.5">
-                                            <div v-if="player.cards_missing && player.cards_missing.length"
-                                                class="flex flex-wrap gap-1.5">
-                                                <span v-for="card in player.cards_missing" :key="card.label" :class="[
-                                                    'px-2 py-0.5 rounded font-mono text-[11px] font-bold border',
-                                                    card.missing === 0
-                                                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                                                        : card.missing === 1
-                                                            ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                                                            : card.missing <= 3
-                                                                ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
-                                                                : 'bg-slate-900/90 border-white/15 text-slate-300'
-                                                ]">
-                                                    {{ card.label }} {{ card.missing }}
-                                                </span>
+                                            <div v-if="player.cards_missing && player.cards_missing.length">
+                                                <template v-if="compactCardBadges && !isPlayerExpanded(player)">
+                                                    <div class="flex flex-wrap items-center gap-2">
+                                                        <span class="text-[11px] font-mono text-slate-300">
+                                                            {{ player.cards_missing.length }} cartones • en alerta:
+                                                            <strong class="text-amber-300">{{
+                                                                player.cards_near_threshold ?? 0 }}</strong>
+                                                        </span>
+                                                        <button type="button" @click="togglePlayerExpanded(player)"
+                                                            class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-white/15 text-[10px] font-bold text-sky-300">
+                                                            Ver cartones
+                                                        </button>
+                                                    </div>
+                                                </template>
+                                                <template v-else>
+                                                    <div class="flex flex-wrap items-center gap-1.5">
+                                                        <span v-for="card in player.cards_missing" :key="card.label"
+                                                            :class="[
+                                                                'px-2 py-0.5 rounded font-mono text-[11px] font-bold border',
+                                                                card.missing === 0
+                                                                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                                                                    : card.missing <= radarThreshold
+                                                                        ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                                                                        : 'bg-slate-900/90 border-white/15 text-slate-300'
+                                                            ]">
+                                                            {{ card.label }} {{ card.missing }}
+                                                        </span>
+                                                        <button v-if="compactCardBadges" type="button"
+                                                            @click="togglePlayerExpanded(player)"
+                                                            class="px-1.5 py-0.5 rounded text-[10px] text-slate-400 hover:text-white">
+                                                            Ocultar
+                                                        </button>
+                                                    </div>
+                                                </template>
                                             </div>
                                             <span v-else class="text-[11px] text-slate-400">Sin cartones
                                                 aprobados</span>
                                         </td>
                                         <td class="px-4 py-2.5 text-right font-mono font-black">
                                             <span v-if="player.min_missing !== null && player.min_missing !== undefined"
-                                                :class="player.min_missing <= 1 ? 'text-rose-300' : player.min_missing <= 3 ? 'text-amber-300' : 'text-emerald-300'">
+                                                :class="player.min_missing === 0 ? 'text-emerald-300' : player.min_missing <= radarThreshold ? 'text-amber-300' : 'text-slate-300'">
                                                 {{ player.min_missing }}
                                             </span>
                                             <span v-else class="text-slate-500">—</span>
                                         </td>
                                     </tr>
-                                    <tr v-if="!sortedConnectedPlayers.length">
+                                    <tr v-if="!paginatedConnectedPlayers.length">
                                         <td colspan="3" class="px-4 py-5 text-center text-slate-400">
-                                            No hay jugadores conectados en este momento.
+                                            No hay jugadores que coincidan con el filtro actual.
                                         </td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
+
+                        <div v-if="radarTotalPages > 1"
+                            class="px-4 py-2.5 border-t border-white/15 flex items-center justify-between text-[11px] text-slate-300">
+                            <span>
+                                Mostrando {{ paginatedConnectedPlayers.length }} de {{ sortedConnectedPlayers.length }}
+                                (pág. {{
+                                radarPage }}/{{ radarTotalPages }})
+                            </span>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" :disabled="radarPage <= 1" @click="radarPage -= 1"
+                                    class="px-2.5 py-1 rounded bg-slate-900 border border-white/20 disabled:opacity-40">
+                                    ← Anterior
+                                </button>
+                                <button type="button" :disabled="radarPage >= radarTotalPages" @click="radarPage += 1"
+                                    class="px-2.5 py-1 rounded bg-slate-900 border border-white/20 disabled:opacity-40">
+                                    Siguiente →
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
-                    <!-- Historial Auditado de Ganadores para Pagos -->
                     <div
-                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 shadow-[0_0_25px_rgba(255,255,255,0.14)] overflow-hidden">
+                        class="rounded-2xl border border-white/30 bg-[#0B0F19]/85 backdrop-blur-md ring-1 ring-white/80 overflow-hidden">
                         <div class="px-4 py-3 border-b border-white/15 flex items-center justify-between">
                             <h3 class="text-xs font-black uppercase tracking-wider text-amber-400">
                                 🏆 Ganador Oficial por Ronda (Control de Pagos)
@@ -1338,8 +1452,7 @@ const handleGenreChange = (newGenre) => {
                                 </thead>
                                 <tbody class="divide-y divide-white/10">
                                     <tr v-for="item in roundsHistory" :key="item.round" class="hover:bg-white/5">
-                                        <td class="px-4 py-3 font-mono font-black text-indigo-300">
-                                            R{{ item.round }}
+                                        <td class="px-4 py-3 font-mono font-black text-indigo-300">R{{ item.round }}
                                         </td>
                                         <td class="px-4 py-3">
                                             <p class="font-bold text-white">{{ item.player_name }}</p>
@@ -1349,15 +1462,14 @@ const handleGenreChange = (newGenre) => {
                                             <p class="font-mono font-bold text-amber-300">{{ item.card_serial }}</p>
                                             <p class="text-[11px] text-slate-300">
                                                 {{ patternsCatalog[item.pattern]?.name || item.pattern }} • {{
-                                                    item.total_balls_drawn }} balotas
+                                                item.total_balls_drawn }} balotas
                                             </p>
                                         </td>
                                         <td class="px-4 py-3 text-right">
                                             <div class="inline-flex items-center justify-end gap-1.5">
                                                 <button v-if="item.paid && item.payment_proof_url" type="button"
                                                     @click="viewPaymentProof(item)"
-                                                    class="px-2.5 py-1.5 rounded-lg font-bold text-[11px] border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 transition"
-                                                    title="Ver soporte de pago">
+                                                    class="px-2.5 py-1.5 rounded-lg font-bold text-[11px] border border-sky-400/50 bg-sky-500/20 text-sky-200 hover:bg-sky-500/30 transition">
                                                     Ver soporte
                                                 </button>
                                                 <button type="button" @click="toggleWinnerPaid(item.round)" :class="[

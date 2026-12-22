@@ -431,6 +431,33 @@ class BingoLiveController extends Controller
         return 'full_house';
     }
 
+    private function resolveRadarThreshold(string $patternKey, string $ballType): int
+    {
+        $kind = $this->resolvePatternKind($patternKey, $ballType);
+
+        if ($kind === 'full_house') {
+            return 5;
+        }
+
+        if ($kind === 'double_line') {
+            return 3;
+        }
+
+        if ($kind === 'line') {
+            return 3;
+        }
+
+        $targetCount = count($this->getMaskCoords($patternKey) ?? []);
+        if ($targetCount <= 0) {
+            return 5;
+        }
+        if ($targetCount < 5) {
+            return 1;
+        }
+
+        return $targetCount <= 15 ? 3 : 5;
+    }
+
     private function getAllowedBallsForPattern(string $patternKey, int $maxBalls): array
     {
         $all = range(1, $maxBalls);
@@ -477,6 +504,7 @@ class BingoLiveController extends Controller
             ?? ($room->winning_patterns[0] ?? 'full_house'));
         $officialWinnerSerial = $room->winner_summary['card_serial'] ?? null;
         $ballType = (string) ($room->ball_type ?: '75');
+        $threshold = $this->resolveRadarThreshold($activePattern, $ballType);
 
         $summary = [
             'total_cards' => 0,
@@ -485,6 +513,8 @@ class BingoLiveController extends Controller
             'missing_1' => 0,
             'missing_2' => 0,
             'missing_3_plus' => 0,
+            'radar_threshold' => $threshold,
+            'cards_near_threshold' => 0,
         ];
 
         foreach ($approvedOrders as $order) {
@@ -502,6 +532,10 @@ class BingoLiveController extends Controller
                 $missingCount = count(
                     $this->calculateMissingBallsForPattern($grid, $drawnSet, $ballType, $activePattern)
                 );
+
+                if ($missingCount <= $threshold) {
+                    $summary['cards_near_threshold']++;
+                }
 
                 if ($missingCount === 0) {
                     $summary['completed_unclaimed']++;
@@ -1112,6 +1146,10 @@ class BingoLiveController extends Controller
     {
         $room = BingoRoom::where('code', strtoupper($code))->firstOrFail();
         $patterns = $room->winning_patterns ?? ['full_house'];
+        $activePattern = (string) ($patterns[0] ?? 'full_house');
+        $ballType = (string) ($room->ball_type ?: '75');
+        $threshold = $this->resolveRadarThreshold($activePattern, $ballType);
+
         $approvedOrders = $room->cardOrders()
             ->with('room')
             ->where('status', 'approved')
@@ -1123,10 +1161,12 @@ class BingoLiveController extends Controller
             $approvedOrders
         );
 
+        $nearCount = count(array_filter($onlinePlayers, fn($p) => (int) ($p['cards_near_threshold'] ?? 0) > 0));
+
         return response()->json([
             'status' => $room->status,
             'drawn_balls' => $room->drawn_balls ?? [],
-            'active_pattern' => $patterns[0] ?? 'full_house',
+            'active_pattern' => $activePattern,
             'current_round' => (int) ($room->current_round ?? 1),
             'winner_summary' => $room->winner_summary,
             'bgm_enabled' => (bool) ($room->bgm_enabled ?? true),
@@ -1134,6 +1174,8 @@ class BingoLiveController extends Controller
             'audio_cue' => Cache::get("bingo_audio_cue_{$room->id}"),
             'connected_players' => count($onlinePlayers),
             'connected_list' => $onlinePlayers,
+            'radar_threshold' => $threshold,
+            'players_near_threshold' => $nearCount,
         ]);
     }
 
@@ -1256,6 +1298,7 @@ class BingoLiveController extends Controller
         $drawnSet = array_flip($drawnBalls);
         $ballType = (string) ($room->ball_type ?: '75');
         $activePattern = (string) (($room->winning_patterns[0] ?? null) ?: 'full_house');
+        $threshold = $this->resolveRadarThreshold($activePattern, $ballType);
 
         $orders = $approvedOrders ?? $room->cardOrders()
             ->with('room')
@@ -1271,7 +1314,7 @@ class BingoLiveController extends Controller
             }
         }
 
-        return collect($onlinePlayers)->map(function (array $player) use ($ordersByPhone, $drawnSet, $ballType, $activePattern) {
+        return collect($onlinePlayers)->map(function (array $player) use ($ordersByPhone, $drawnSet, $ballType, $activePattern, $threshold) {
             $phone = $this->normalizePhone($player['player_phone'] ?? '');
             $playerOrders = $ordersByPhone[$phone] ?? [];
 
@@ -1304,11 +1347,14 @@ class BingoLiveController extends Controller
             $counts = array_column($cardsMissing, 'missing');
             $minMissing = ! empty($counts) ? min($counts) : null;
             $cardsAtOne = count(array_filter($counts, fn($n) => $n === 1));
+            $cardsNearThreshold = count(array_filter($counts, fn($n) => $n <= $threshold));
 
             $player['player_name'] = $resolvedName;
             $player['cards_missing'] = $cardsMissing;
             $player['min_missing'] = $minMissing;
             $player['cards_at_one'] = $cardsAtOne;
+            $player['cards_near_threshold'] = $cardsNearThreshold;
+            $player['radar_threshold'] = $threshold;
 
             return $player;
         })->values()->all();
