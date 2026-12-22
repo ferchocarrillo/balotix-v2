@@ -383,6 +383,25 @@ class BingoLiveController extends Controller
         return $catalog[$patternKey] ?? $catalog[$key] ?? null;
     }
 
+    private function getMaskCoords(string $patternKey): ?array
+    {
+        $def = $this->getPatternDefinition($patternKey);
+        $mask = $def['mask'] ?? null;
+
+        if (! is_array($mask) || count($mask) !== 25) {
+            return null;
+        }
+
+        $coords = [];
+        foreach ($mask as $idx => $bit) {
+            if ((int) $bit === 1) {
+                $coords[] = [intdiv($idx, 5), $idx % 5];
+            }
+        }
+
+        return empty($coords) ? null : $coords;
+    }
+
     private function resolvePatternKind(string $patternKey, string $ballType): string
     {
         $key = strtolower(trim($patternKey));
@@ -397,12 +416,12 @@ class BingoLiveController extends Controller
             return 'double_line';
         }
 
-        if ($dynamic === 'line' || $key === 'line') {
-            return 'line';
+        if ($ballType === '75' && $this->getMaskCoords($patternKey) !== null) {
+            return 'mask';
         }
 
-        if (is_array($def['mask'] ?? null) && count($def['mask']) === 25) {
-            return 'mask';
+        if ($dynamic === 'line' || $key === 'line') {
+            return 'line';
         }
 
         if ($ballType === '90') {
@@ -425,21 +444,14 @@ class BingoLiveController extends Controller
             return $all;
         }
 
-        $def = $this->getPatternDefinition($patternKey);
-        $mask = $def['mask'] ?? null;
-        if (! is_array($mask) || count($mask) !== 25) {
+        $coords = $this->getMaskCoords($patternKey);
+        if (! $coords) {
             return $all;
         }
 
         $activeCols = [];
-        foreach ($mask as $idx => $bit) {
-            if ((int) $bit === 1) {
-                $activeCols[$idx % 5] = true;
-            }
-        }
-
-        if (empty($activeCols)) {
-            return $all;
+        foreach ($coords as [, $col]) {
+            $activeCols[$col] = true;
         }
 
         $allowed = [];
@@ -458,7 +470,6 @@ class BingoLiveController extends Controller
      * @param \Illuminate\Support\Collection<int, \App\Models\BingoCardOrder>|iterable<int, \App\Models\BingoCardOrder> $approvedOrders
      */
     private function buildAuditStats(BingoRoom $room, $approvedOrders): array
-
     {
         $drawnBalls = array_map('intval', $room->drawn_balls ?? []);
         $drawnSet = array_flip($drawnBalls);
@@ -559,38 +570,14 @@ class BingoLiveController extends Controller
             return array_values(array_unique($missing));
         };
 
+        if ($kind === 'mask') {
+            $coords = $this->getMaskCoords($pattern) ?? [];
+            return $collectMissingFromCoords($coords);
+        }
+
         if ($kind === 'line') {
-            $candidateLines = [];
-
-            for ($i = 0; $i < 5; $i++) {
-                $rowCoords = [];
-                $colCoords = [];
-                for ($j = 0; $j < 5; $j++) {
-                    $rowCoords[] = [$i, $j];
-                    $colCoords[] = [$j, $i];
-                }
-                $candidateLines[] = $rowCoords;
-                $candidateLines[] = $colCoords;
-            }
-
-            $diag1 = [];
-            $diag2 = [];
-            for ($i = 0; $i < 5; $i++) {
-                $diag1[] = [$i, $i];
-                $diag2[] = [$i, 4 - $i];
-            }
-            $candidateLines[] = $diag1;
-            $candidateLines[] = $diag2;
-
-            $bestMissing = null;
-            foreach ($candidateLines as $lineCoords) {
-                $missing = $collectMissingFromCoords($lineCoords);
-                if ($bestMissing === null || count($missing) < count($bestMissing)) {
-                    $bestMissing = $missing;
-                }
-            }
-
-            return $bestMissing ?? [];
+            $coords = $this->getMaskCoords($pattern) ?? [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]];
+            return $collectMissingFromCoords($coords);
         }
 
         if ($kind === 'double_line') {
@@ -604,17 +591,6 @@ class BingoLiveController extends Controller
             }
             usort($rowMissingList, fn($a, $b) => count($a) <=> count($b));
             return array_values(array_unique(array_merge($rowMissingList[0] ?? [], $rowMissingList[1] ?? [])));
-        }
-
-        if ($kind === 'mask') {
-            $def = $this->getPatternDefinition($pattern);
-            $coords = [];
-            foreach ($def['mask'] as $idx => $bit) {
-                if ((int) $bit === 1) {
-                    $coords[] = [intdiv($idx, 5), $idx % 5];
-                }
-            }
-            return $collectMissingFromCoords($coords);
         }
 
         $allCoords = [];
@@ -1013,26 +989,31 @@ class BingoLiveController extends Controller
                 continue;
             }
 
-            if ($kind === 'line') {
-                for ($i = 0; $i < 5; $i++) {
-                    $rowWin = true;
-                    $colWin = true;
-                    for ($j = 0; $j < 5; $j++) {
-                        if (! $isMarked($grid[$i][$j] ?? null)) {
-                            $rowWin = false;
-                        }
-                        if (! $isMarked($grid[$j][$i] ?? null)) {
-                            $colWin = false;
-                        }
-                    }
-                    if ($rowWin || $colWin) {
-                        return true;
+            if ($kind === 'mask') {
+                $coords = $this->getMaskCoords($patternKey) ?? [];
+                $maskOk = ! empty($coords);
+                foreach ($coords as [$r, $c]) {
+                    if (! $isMarked($grid[$r][$c] ?? null)) {
+                        $maskOk = false;
+                        break;
                     }
                 }
-                if ($isMarked($grid[0][0] ?? null) && $isMarked($grid[1][1] ?? null) && $isMarked($grid[2][2] ?? null) && $isMarked($grid[3][3] ?? null) && $isMarked($grid[4][4] ?? null)) {
+                if ($maskOk) {
                     return true;
                 }
-                if ($isMarked($grid[0][4] ?? null) && $isMarked($grid[1][3] ?? null) && $isMarked($grid[2][2] ?? null) && $isMarked($grid[3][1] ?? null) && $isMarked($grid[4][0] ?? null)) {
+                continue;
+            }
+
+            if ($kind === 'line') {
+                $coords = $this->getMaskCoords($patternKey) ?? [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]];
+                $lineOk = true;
+                foreach ($coords as [$r, $c]) {
+                    if (! $isMarked($grid[$r][$c] ?? null)) {
+                        $lineOk = false;
+                        break;
+                    }
+                }
+                if ($lineOk) {
                     return true;
                 }
                 continue;
@@ -1053,25 +1034,6 @@ class BingoLiveController extends Controller
                     }
                 }
                 if ($completedRows >= 2) {
-                    return true;
-                }
-                continue;
-            }
-
-            if ($kind === 'mask') {
-                $def = $this->getPatternDefinition($patternKey);
-                $maskOk = true;
-                foreach ($def['mask'] as $idx => $bit) {
-                    if ((int) $bit === 1) {
-                        $r = intdiv($idx, 5);
-                        $c = $idx % 5;
-                        if (! $isMarked($grid[$r][$c] ?? null)) {
-                            $maskOk = false;
-                            break;
-                        }
-                    }
-                }
-                if ($maskOk) {
                     return true;
                 }
             }
